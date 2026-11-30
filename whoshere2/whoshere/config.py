@@ -58,7 +58,7 @@ class Settings:
     chat_allowed: tuple[str, ...]  # emails and @domains allowed to use the app; empty = anyone
     chat_private_replies: bool     # in shared spaces, answer only the person who asked
     chat_avatar_url: str           # public https image for the card header; empty = no image
-    board_url: str                 # link added to Chat replies, e.g. http://whoshere.local:8085
+    board_url: str                 # link added to Chat replies, e.g. https://whoshere.ironwoodchurch.org
 
     # Web
     title: str

@@ -2,7 +2,7 @@
 
     python tools/make_cheatsheets.py                   # generic PDFs shipped with the app (blank address)
     python tools/make_cheatsheets.py --out ~/Desktop \\
-        --board-url http://whoshere.example.org:8085 \\
+        --board-url https://whoshere.ironwoodchurch.org \\
         --wifi "Staff, Office" --self-register        # tailored PDFs to hand out
 """
 from __future__ import annotations

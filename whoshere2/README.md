@@ -53,7 +53,7 @@ The repository is private, so Portainer needs a read-only GitHub token to fetch 
    - **Authentication**: on. Username: your GitHub username. Personal access token: the token above.
 3. Optional: turn on **GitOps updates** (polling) so the stack redeploys by itself whenever `main` changes.
 4. **Environment variables → Advanced mode**: paste your settings from [`.env.example`](.env.example). At least `UNIFI_URL`, `UNIFI_API_KEY` and `ADMIN_PASSWORD`; anything left out uses its default.
-5. **Deploy the stack**, then open `http://<docker-host>:8085`. The footer shows the version that's running.
+5. **Deploy the stack**, then open the board at `https://whoshere.ironwoodchurch.org` (or directly at `http://<docker-host>:8085`). The footer shows the version that's running.
 
 **On Synology (or if "Add my phone" can't find phones):** add `NETWORK_MODE=host` to the environment variables. In Docker's default bridge mode, Synology hands the app every connection from Docker's internal address (like `172.17.0.1`) instead of the phone's. Host mode uses the server's own network so the real addresses come through. In host mode the board is on `PORT` (default 8080) rather than `HOST_PORT`, so set `PORT=8085` to keep the same address, or another free port. Docker prints a harmless "published ports are discarded" warning in host mode. The **Status** page flags it when the app is only seeing Docker's internal address.
 
@@ -64,7 +64,7 @@ To update later, open the stack and click **Pull and redeploy** (or let GitOps u
 1. Copy this folder to the server (on a Synology, e.g. `docker/whoshere` in File Station).
 2. Copy `.env.example` to `.env` next to `docker-compose.yml` and fill in at least `UNIFI_URL`, `UNIFI_API_KEY` and `ADMIN_PASSWORD`.
 3. Container Manager → **Project** → **Create** and pick the folder, or run `docker compose up -d` there.
-4. Open `http://<server>:8085`.
+4. Open `https://whoshere.ironwoodchurch.org` (or directly at `http://<server>:8085`).
 
 #### Pre-built image
 
@@ -84,7 +84,7 @@ Each tracked phone must have **Private Wi-Fi Address** (iOS) / **Randomized MAC*
 
 ### 4. Let staff add their own phone (optional)
 
-Set `SELF_REGISTER=true` and staff can open `http://<server>:8085/register` **on their phone, while connected to the staff Wi-Fi**. The app asks UniFi which device has that phone's IP address, takes its MAC from UniFi (never from the browser), and adds it under the name they type. Typing a name that's already on the board adds the phone to that person, so a new phone replaces nothing and needs no admin.
+Set `SELF_REGISTER=true` and staff can open `https://whoshere.ironwoodchurch.org/register` **on their phone, while connected to the staff Wi-Fi**. The app asks UniFi which device has that phone's IP address, takes its MAC from UniFi (never from the browser), and adds it under the name they type. Typing a name that's already on the board adds the phone to that person, so a new phone replaces nothing and needs no admin.
 
 - If the phone is using a private Wi-Fi address, the page refuses it and shows iPhone and Android steps for turning that off on the network it's connected to.
 - If `WIFI_NETWORKS` is set and the phone is on another network (a guest Wi-Fi, say), the page asks them to switch to a staff network first.
@@ -102,7 +102,7 @@ Two one-page cheat sheets are linked from Help: a **Quick guide** and a **Google
 
 ```sh
 pip install playwright && playwright install chromium
-python tools/make_cheatsheets.py --out ~/Desktop --board-url http://whoshere.example.org:8085 --self-register
+python tools/make_cheatsheets.py --out ~/Desktop --board-url https://whoshere.ironwoodchurch.org --self-register
 ```
 
 ## Moving to a new server
@@ -201,7 +201,7 @@ In a direct message with the app, plain words work too: "all clear?", a name, "h
 1. Add to the stack's environment variables in Portainer, then **Update the stack**:
    ```
    GOOGLE_CHAT_SUBSCRIPTION=projects/<project-id>/subscriptions/whoshere-chat
-   BOARD_URL=http://<your-server>:8085
+   BOARD_URL=https://whoshere.ironwoodchurch.org
    ```
    `BOARD_URL` is optional and adds a link to the board to replies. `GOOGLE_CHAT_ALLOWED` (optional) limits who may use it, e.g. `@yourchurch.org` or a list of emails.
 2. In Who's Here, **Admin → Google Chat**: upload the `.json` key from step 3, click **Test the key**, and check that the status says **Connected**.
@@ -255,7 +255,7 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 | `GOOGLE_CHAT_SUBSCRIPTION` | | Turns on Google Chat: `projects/<project-id>/subscriptions/<name>` (see [Google Chat](#google-chat)) |
 | `GOOGLE_CHAT_ALLOWED` | | Emails and/or `@domains` allowed to use the Chat app; empty = anyone it's shared with |
 | `GOOGLE_CHAT_PRIVATE_REPLIES` | `true` | In shared spaces, only the person who asked sees the reply |
-| `BOARD_URL` | | Link to the board added to Chat replies |
+| `BOARD_URL` | `https://whoshere.ironwoodchurch.org` | Link to the board added to Chat replies and printed on the cheat sheets |
 | `CHAT_AVATAR_URL` | | Public `https` link to an icon shown at the top of Chat answers |
 | `NETWORK_MODE` | `bridge` | `host` lets "Add my phone" see phones' real addresses (needed on Synology). The board is then on `PORT` |
 | `HOST_PORT` | `8085` | Port for the board in bridge mode |

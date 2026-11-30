@@ -7,6 +7,14 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.7.0",
+        "date": "2026-11-30",
+        "changes": [
+            "The board's address is now https://whoshere.ironwoodchurch.org: BOARD_URL defaults to it, so Google Chat replies and the printable cheat sheets link there",
+            "README, .env.example and the cheat-sheet tool use the new address in their examples and setup steps",
+        ],
+    },
+    {
         "version": "3.6.0",
         "date": "2026-11-24",
         "changes": [
