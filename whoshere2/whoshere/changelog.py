@@ -7,6 +7,13 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.8.0",
+        "date": "2026-12-01",
+        "changes": [
+            "The \"Not clear\" banner on the board no longer repeats everyone's name; it shows the count, points to the list below, and says how many are probably leaving",
+        ],
+    },
+    {
         "version": "3.7.0",
         "date": "2026-11-30",
         "changes": [
