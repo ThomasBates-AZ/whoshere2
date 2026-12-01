@@ -50,7 +50,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     templates.env.filters.update(make_filters(settings.timezone))
     templates.env.globals.update(title=settings.title, version=__version__, changelog=CHANGELOG,
                                  is_randomized=is_randomized, self_register=settings.self_register,
-                                 staff_wifi=settings.staff_wifi, show_wifi=settings.show_wifi_network,
+                                 staff_wifi=settings.staff_wifi,
                                  wifi_networks=settings.wifi_networks)
 
     # ----- helpers
@@ -69,7 +69,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     def render(request: Request, name: str, **ctx) -> Response:
         ctx.update(role=role(request), csrf=csrf_token(request),
                    flashes=request.session.pop("flash", []),
-                   admin_enabled=bool(settings.admin_password), path=request.url.path)
+                   admin_enabled=bool(settings.admin_password), path=request.url.path,
+                   show_wifi=db.show_wifi(settings.show_wifi_network))
         return templates.TemplateResponse(request, name, ctx)
 
     def to_login(request: Request) -> RedirectResponse:
@@ -102,6 +103,9 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         if not can_view(request):
             return JSONResponse({"error": "login required"}, status_code=401)
         state = presence.board(db, settings.stale_after)
+        if not db.show_wifi(settings.show_wifi_network):
+            for p in state["people"]:
+                p["wifi"] = None
         return JSONResponse({
             "all_clear": state["verdict"] == "clear",
             "verdict": state["verdict"],
@@ -475,7 +479,11 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             return r
         if request.method == "POST":
             form = await checked_form(request)
-            if form is not None:
+            if form is not None and form.get("action") == "show_wifi":
+                on = form.get("value") == "1"
+                db.set_meta("show_wifi_network", "1" if on else "0")
+                flash(request, "Wi-Fi network names are now shown." if on else "Wi-Fi network names are now hidden.")
+            elif form is not None:
                 await poller.poll_now()
                 st = db.one("SELECT * FROM poll_status WHERE id = 1")
                 if st["last_error"] and (st["last_attempt"] or 0) > (st["last_success"] or 0):
@@ -641,7 +649,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         if sheet not in ("board", "chat"):
             return back("/help")
         return templates.TemplateResponse(request, "sheet.html", {
-            **help_context(request), "sheet": sheet, "title": settings.title, "version": __version__})
+            **help_context(request), "sheet": sheet, "title": settings.title, "version": __version__,
+            "show_wifi": db.show_wifi(settings.show_wifi_network)})
 
     async def revisions_page(request: Request):
         if not can_view(request):

@@ -562,7 +562,19 @@ def test_two_networks_register_and_devices(mock, tmp_path, monkeypatch):
         assert '<span class="wifi">Office WiFi</span>' in get("/")
         status = json.loads(get("/api/status"))
         assert status["on_site"][0]["wifi"] == "Office WiFi"
-        assert "Staff WiFi, Office WiFi" in get("/admin/status")
+        page = get("/admin/status")
+        assert "Staff WiFi, Office WiFi" in page
+
+        # Status page switch hides the network everywhere, and turns it back on
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+        post = lambda v: opener.open(base + "/admin/status", data=urllib.parse.urlencode(
+            {"csrf": csrf, "action": "show_wifi", "value": v}).encode()).read().decode()
+        assert "Wi-Fi network names are now hidden." in post("0")
+        assert "Office WiFi" not in get("/")
+        assert json.loads(get("/api/status"))["on_site"][0]["wifi"] is None
+        assert "Turn on</button>" in get("/admin/status")
+        post("1")
+        assert '<span class="wifi">Office WiFi</span>' in get("/")
     finally:
         server.should_exit = True
         _set(url, "ssids", {})
@@ -899,3 +911,13 @@ def test_chat_card_icon_setting(db, monkeypatch, tmp_path):
     presence.apply_snapshot(db, snap({PHONE: AP1}, time.time()), GRACE)
     header = reply_for(parse_event(slash_event(1, "/whoshere", "")), db, s).card["card"]["header"]
     assert header["imageUrl"] == "https://www.example.org/whoshere.png" and header["imageType"] == "CIRCLE"
+
+
+def test_show_wifi_switch(tmp_path):
+    from whoshere.db import Database
+    db = Database(tmp_path / "w.db")
+    assert db.show_wifi(True) and not db.show_wifi(False)   # env default until the switch is used
+    db.set_meta("show_wifi_network", "0")
+    assert not db.show_wifi(True)
+    db.set_meta("show_wifi_network", "1")
+    assert db.show_wifi(False)

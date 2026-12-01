@@ -334,7 +334,7 @@ def make_client(settings: Settings):
     if settings.auth_mode == "api_key":
         return IntegrationClient(settings.unifi_url, settings.unifi_api_key,
                                  settings.unifi_site, settings.unifi_verify_ssl,
-                                 want_ssid=settings.show_wifi_network or bool(settings.wifi_networks))
+                                 want_ssid=True)
     if settings.auth_mode == "password":
         return SessionClient(settings.unifi_url, settings.unifi_username, settings.unifi_password,
                              settings.unifi_site, settings.unifi_verify_ssl)

@@ -24,8 +24,18 @@
   <tr><th>Wi-Fi networks watched</th><td>{{ s.wifi_networks|join(', ') if s.wifi_networks else 'All networks' }}</td></tr>
   <tr><th>Wi-Fi network names</th><td>
     {% if ssid_ok is none %}<span class="muted">waiting for first poll</span>
-    {% elif ssid_ok %}Available{% if not s.show_wifi_network %} <span class="muted">(not shown: SHOW_WIFI_NETWORK=false)</span>{% endif %}
+    {% elif ssid_ok %}Available
     {% else %}<span class="warn-text">Not available</span><div class="note">{{ ssid_note }}</div>{% endif %}
+  </td></tr>
+  <tr><th>Show Wi-Fi network</th><td>
+    <form method="post" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="show_wifi">
+      <input type="hidden" name="value" value="{{ '0' if show_wifi else '1' }}">
+      <span>{% if show_wifi %}<span class="pill here">On</span>{% else %}<span class="pill away">Off</span>{% endif %}</span>
+      <button class="secondary">{{ 'Turn off' if show_wifi else 'Turn on' }}</button>
+    </form>
+    <div class="note">Shows which Wi-Fi network each person is on, next to their location on the Board, History, Devices and in Google Chat answers.</div>
   </td></tr>
   <tr><th>Your address, as this server sees it</th><td class="mono">{{ visitor_ip or 'unknown' }}{% if visitor_masked %} <span class="warn-text">(Docker's internal address)</span>{% endif %}</td></tr>
   <tr><th>Sign-in method</th><td>{{ {'api_key':'API key','password':'Username & password','none':'Not configured'}[s.auth_mode] }}</td></tr>

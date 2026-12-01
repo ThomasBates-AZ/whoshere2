@@ -11,6 +11,7 @@ CHANGELOG = [
         "date": "2026-12-01",
         "changes": [
             "The \"Not clear\" banner on the board no longer repeats everyone's name; it shows the count, points to the list below, and says how many are probably leaving",
+            "New switch on the Status page to show or hide the Wi-Fi network next to each person's location on the Board, History, Devices and in Google Chat answers; SHOW_WIFI_NETWORK still sets the starting value",
         ],
     },
     {

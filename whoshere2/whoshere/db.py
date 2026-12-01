@@ -116,6 +116,18 @@ class Database:
         with self.connect() as conn:
             return conn.execute(sql, params).fetchone()
 
+    def get_meta(self, key: str) -> str | None:
+        row = self.one("SELECT value FROM meta WHERE key = ?", (key,))
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+    def show_wifi(self, default: bool) -> bool:
+        """Whether to show Wi-Fi network names. The Status page switch wins; SHOW_WIFI_NETWORK is the default."""
+        v = self.get_meta("show_wifi_network")
+        return default if v is None else v == "1"
+
     def run(self, sql: str, params: tuple | dict = ()) -> int:
         with self.connect() as conn:
             cur = conn.execute(sql, params)
