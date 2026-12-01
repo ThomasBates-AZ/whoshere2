@@ -125,7 +125,7 @@ python -m whoshere import /data/whoshere-export.json            # add --replace 
 Who's Here sees every device on the UniFi site, whichever network it joined, so staff are tracked on all of your networks with no setup. Two settings make several networks easier to live with:
 
 - `WIFI_NETWORKS=Staff WiFi, Office WiFi` lists your staff networks. The **Devices** list then only shows phones on those networks (there's a link to show everything), and **Add my phone** only accepts phones on them.
-- `SHOW_WIFI_NETWORK=true` (the default) shows the network next to each person's location on the board, and on the Devices and History pages.
+- The network is shown next to each person's location on the board, on the Devices and History pages, and in Google Chat answers. Turn it on or off with **Show Wi-Fi network** on the **Status** page. `SHOW_WIFI_NETWORK` (default `true`) only sets the starting value; once the switch has been used, it wins.
 
 Phones keep Private Wi-Fi Address per network, so staff need it **off on each staff network**. Otherwise the same phone shows up under a different MAC address on the other one. If that has already happened, assign both addresses to the person on the **Devices** page.
 
@@ -260,7 +260,7 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 | `NETWORK_MODE` | `bridge` | `host` lets "Add my phone" see phones' real addresses (needed on Synology). The board is then on `PORT` |
 | `HOST_PORT` | `8085` | Port for the board in bridge mode |
 | `PORT` | `8080` | Port the app listens on (the board's port in host mode) |
-| `SHOW_WIFI_NETWORK` | `true` | Show which Wi-Fi network each person and device is on |
+| `SHOW_WIFI_NETWORK` | `true` | Starting value for showing which Wi-Fi network each person and device is on (change it later on the Status page) |
 | `STAFF_WIFI_NAME` | names in `WIFI_NETWORKS` | Override the network name used in the "Add my phone" instructions |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxies whose `X-Forwarded-For` header is trusted |
 

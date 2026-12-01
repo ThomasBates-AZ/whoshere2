@@ -260,7 +260,7 @@ def _here_text_lines(b, f, show_wifi) -> list[str]:
 def on_campus(db, settings, f, now=None) -> Reply:
     b = presence.board(db, settings.stale_after, now=now)
     emoji, headline, color = _verdict(b, f)
-    rows = [_person_row(p, f, settings.show_wifi_network) for p in b["here"][:MAX_LINES]]
+    rows = [_person_row(p, f, db.show_wifi(settings.show_wifi_network)) for p in b["here"][:MAX_LINES]]
     if len(b["here"]) > MAX_LINES:
         rows.append({"textParagraph": {"text": f"…and {len(b['here']) - MAX_LINES} more."}})
 
@@ -280,7 +280,7 @@ def on_campus(db, settings, f, now=None) -> Reply:
         lines.append("")
         if b["verdict"] == "stale":
             lines.append("Last known on campus:")
-        lines += _here_text_lines(b, f, settings.show_wifi_network)
+        lines += _here_text_lines(b, f, db.show_wifi(settings.show_wifi_network))
     if b["untracked"]:
         lines += ["", "_Not tracked (no device):_ " + ", ".join(p["name"] for p in b["untracked"])]
     return Reply("\n".join(lines) + _footer(settings), card)
@@ -308,7 +308,7 @@ def all_clear(db, settings, f, now=None) -> Reply:
     title = f'<font color="{color}"><b>{emoji} {_e(headline)}</b></font>'
     if notes:
         title += "<br>" + "<br>".join(_e(n) for n in notes)
-    rows = [_person_row(p, f, settings.show_wifi_network) for p in b["here"][:MAX_LINES]] \
+    rows = [_person_row(p, f, db.show_wifi(settings.show_wifi_network)) for p in b["here"][:MAX_LINES]] \
         if b["verdict"] == "occupied" else []
     card = _card(title, [{"header": "Still on campus", "widgets": rows}, _untracked_section(b)],
                  settings, f, now, card_id="allclear")
@@ -316,7 +316,7 @@ def all_clear(db, settings, f, now=None) -> Reply:
     lines = [f"{emoji} *{headline}*"]
     if b["verdict"] == "occupied":
         lines.append("")
-        lines += _here_text_lines(b, f, settings.show_wifi_network)
+        lines += _here_text_lines(b, f, db.show_wifi(settings.show_wifi_network))
     if notes:
         lines += [""] + [f"_{n}_" for n in notes]
     if b["untracked"]:
@@ -345,7 +345,7 @@ def lookup(db, settings, f, name: str, now=None) -> Reply:
             continue
         if p["state"] in ("here", "unknown"):
             status, color = ("Here?", YELLOW) if p["leaving"] else ("Here", GREEN)
-            where, when = _where(p, settings.show_wifi_network), _when_here(p, f)
+            where, when = _where(p, db.show_wifi(settings.show_wifi_network)), _when_here(p, f)
             if p["leaving"]:
                 when = when.replace("Here? ", "")
             emoji = "🟢"
@@ -399,7 +399,7 @@ def history(db, settings, f, name: str, now=None) -> Reply:
     widgets = []
     for e in shown:
         where = names.get(e["uplink"], "") if e["uplink"] else ""
-        if settings.show_wifi_network and e["ssid"]:
+        if db.show_wifi(settings.show_wifi_network) and e["ssid"]:
             where = f"{where} · {e['ssid']}" if where else e["ssid"]
         arrived = e["kind"] == "arrive"
         verb = "arrived" if arrived else "left"
