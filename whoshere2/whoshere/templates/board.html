@@ -8,14 +8,8 @@
 {% elif b.verdict == 'occupied' %}
   <section class="verdict occupied">
     <div class="big">Not clear — {{ b.here|length }} on campus</div>
-    <ul class="who">
-      {% for p in b.here %}
-        <li><a class="person" href="/history?person={{ p.id }}&amp;days=30"><strong>{{ p.name }}</strong></a>
-          {% if p.location %}<span class="chip">{{ p.location }}{% if show_wifi and p.wifi %} · {{ p.wifi }}{% endif %}</span>{% endif %}
-          {% if p.leaving %}<span class="chip leaving">Here? · last seen {{ p.last_seen|ago }}</span>{% endif %}
-        </li>
-      {% endfor %}
-    </ul>
+    {% set leaving = b.here|selectattr('leaving')|list|length %}
+    <div class="sub">See the list below for who and where.{% if leaving %} {{ leaving }} {{ 'is' if leaving == 1 else 'are' }} probably leaving.{% endif %}</div>
   </section>
 {% else %}
   <section class="verdict stale">
