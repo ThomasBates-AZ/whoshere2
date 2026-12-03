@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Columns added after the first release: (table, column, type). Added to existing databases on start.
 ADDED_COLUMNS = [
@@ -68,6 +68,20 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE INDEX IF NOT EXISTS events_person ON events(person_id, at);
+
+-- Teams (Worship, Office...). A person can be on several; the board can show one team at a time.
+CREATE TABLE IF NOT EXISTS teams (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS person_teams (
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    team_id   INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    PRIMARY KEY (person_id, team_id)
+);
+CREATE INDEX IF NOT EXISTS person_teams_team ON person_teams(team_id);
 
 CREATE TABLE IF NOT EXISTS poll_status (
     id           INTEGER PRIMARY KEY CHECK (id = 1),

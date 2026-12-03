@@ -106,6 +106,12 @@
     }, { passive: true });
   }
 
+  // On phones the team buttons scroll sideways: bring the chosen team into view.
+  var chosen = document.querySelector(".teams .team-chip.on");
+  if (chosen && chosen.parentNode.scrollWidth > chosen.parentNode.clientWidth) {
+    chosen.parentNode.scrollLeft = chosen.offsetLeft - chosen.parentNode.offsetLeft - 16;
+  }
+
   if (standalone()) enablePull();
   window.WhosHere = { enablePullToRefresh: enablePull, refresh: reload };  // used by tests
 })();

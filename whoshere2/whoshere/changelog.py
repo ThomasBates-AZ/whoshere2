@@ -7,6 +7,18 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.9.0",
+        "date": "2026-12-03",
+        "changes": [
+            "Teams: group people into teams (Worship, Office...) on the new Teams admin page; someone can be on more than one",
+            "The board shows a button for each team with how many of its members are here (\"Worship 2/5\"); tap one to see just that team. The \"All clear\" banner still covers the whole campus",
+            "Pick a person's teams on their page; the People list shows each person's teams",
+            "Add my phone lets staff tick their team(s) when they sign up",
+            "Add my phone's \"phone wasn't found\" message now says to wait 10–15 minutes before trying again",
+            "History can be filtered by team, /api/status takes ?team= and lists teams, and backups include teams",
+        ],
+    },
+    {
         "version": "3.8.0",
         "date": "2026-12-01",
         "changes": [

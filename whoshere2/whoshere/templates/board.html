@@ -7,8 +7,8 @@
   </section>
 {% elif b.verdict == 'occupied' %}
   <section class="verdict occupied">
-    <div class="big">Not clear — {{ b.here|length }} on campus</div>
-    {% set leaving = b.here|selectattr('leaving')|list|length %}
+    <div class="big">Not clear — {{ b.here_all|length }} on campus</div>
+    {% set leaving = b.here_all|selectattr('leaving')|list|length %}
     <div class="sub">See the list below for who and where.{% if leaving %} {{ leaving }} {{ 'is' if leaving == 1 else 'are' }} probably leaving.{% endif %}</div>
   </section>
 {% else %}
@@ -21,6 +21,16 @@
   </section>
 {% endif %}
 
+{% if b.teams %}
+<nav class="teams" aria-label="Teams">
+  <a class="team-chip{% if not b.team %} on{% endif %}" href="/">Everyone <span class="n">{{ b.here_all|length }}/{{ b.everyone_total }}</span></a>
+  {% for t in b.teams %}
+  <a class="team-chip{% if b.team and b.team.id == t.id %} on{% endif %}" href="/?team={{ t.id }}">{{ t.name }} <span class="n">{{ t.here }}/{{ t.total }}</span></a>
+  {% endfor %}
+</nav>
+{% if b.team %}<p class="team-now">{{ b.team.name }}: {{ b.team.here }} of {{ b.team.total }} here</p>{% endif %}
+{% endif %}
+
 {% if b.untracked %}
   <p class="note">Not tracked (no device assigned): {% for p in b.untracked %}{{ p.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
@@ -30,7 +40,7 @@
   <tbody>
   {% for p in b.people if p.state != 'untracked' %}
     <tr>
-      <td class="name"><a class="person" href="/history?person={{ p.id }}&amp;days=30" title="See {{ p.name }}'s history">{{ p.name }}</a></td>
+      <td class="name"><a class="person" href="/history?person={{ p.id }}&amp;days=30" title="See {{ p.name }}'s history">{{ p.name }}</a>{% if b.team %}{% for t in p.teams if t != b.team.name %} <span class="team-tag">{{ t }}</span>{% endfor %}{% endif %}</td>
       {% if p.state == 'here' %}
         <td>{% if p.leaving %}<span class="pill leaving" title="Not seen for a few minutes; counts as here until the grace period ends">Here?</span>{% else %}<span class="pill here">Here</span>{% endif %}</td>
         <td class="where">{{ p.location or '—' }}{% if show_wifi and p.wifi %} <span class="wifi">{{ p.wifi }}</span>{% endif %}</td>
@@ -44,9 +54,9 @@
       {% endif %}
     </tr>
   {% else %}
-    <tr><td colspan="4" class="empty">Nobody is set up yet.{% if admin_enabled %} <a href="/admin/people">Add people</a>.{% endif %}</td></tr>
+    <tr><td colspan="4" class="empty">{% if b.team %}Nobody on {{ b.team.name }} is being tracked yet.{% else %}Nobody is set up yet.{% endif %}{% if admin_enabled %} <a href="/admin/people">Add people</a>.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
-<p class="updated">Updated {{ b.generated_at|clock }}{% if b.last_success %} · UniFi data from {{ b.last_success|ago }}{% endif %} · refreshes every 30 seconds · <a href="/" data-refresh-now class="refresh-now">↻ Refresh now</a></p>
+<p class="updated">Updated {{ b.generated_at|clock }}{% if b.last_success %} · UniFi data from {{ b.last_success|ago }}{% endif %} · refreshes every 30 seconds · <a href="/{% if b.team %}?team={{ b.team.id }}{% endif %}" data-refresh-now class="refresh-now">↻ Refresh now</a></p>
 {% endblock %}

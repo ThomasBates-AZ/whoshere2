@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ team.name }} · {{ title }}{% endblock %}
+{% block content %}
+<p><a href="/admin/teams">← Teams</a></p>
+<h1>{{ team.name }}</h1>
+
+<div class="grid2">
+  <form method="post" class="card inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="rename">
+    <input name="name" value="{{ team.name }}" maxlength="60" required>
+    <button>Rename</button>
+  </form>
+  <div class="card inline">
+    <a class="button secondary-link" href="/?team={{ team.id }}">View on the board</a>
+    <form method="post" onsubmit="return confirm({{ ('Delete the ' ~ team.name ~ ' team? Its members stay on the board.')|tojson|forceescape }})">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="delete">
+      <button class="danger">Delete team</button>
+    </form>
+  </div>
+</div>
+
+<h2>Members</h2>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="members">
+  <div class="checks columns">
+  {% for p in people %}
+    <label class="choice"><input type="checkbox" name="person" value="{{ p.id }}" {% if p.member %}checked{% endif %}> {{ p.name }}{% if not p.active %} <span class="chip ghost">hidden</span>{% endif %}</label>
+  {% else %}
+    <p class="empty">No people yet. <a href="/admin/people">Add people</a> first.</p>
+  {% endfor %}
+  </div>
+  {% if people %}<button>Save members</button>{% endif %}
+</form>
+{% endblock %}

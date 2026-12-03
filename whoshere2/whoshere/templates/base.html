@@ -23,6 +23,7 @@
     {% if self_register and role != 'admin' %}<a href="/register" {% if path == '/register' %}class="on"{% endif %}>Add my phone</a>{% endif %}
     {% if role == 'admin' %}
       <a href="/admin/people" {% if path.startswith('/admin/people') %}class="on"{% endif %}>People</a>
+      <a href="/admin/teams" {% if path.startswith('/admin/teams') %}class="on"{% endif %}>Teams</a>
       <a href="/admin/devices" {% if path.startswith('/admin/devices') %}class="on"{% endif %}>Devices</a>
       <a href="/admin/locations" {% if path.startswith('/admin/locations') %}class="on"{% endif %}>Locations</a>
       <a href="/admin/status" {% if path.startswith('/admin/status') %}class="on"{% endif %}>Status</a>

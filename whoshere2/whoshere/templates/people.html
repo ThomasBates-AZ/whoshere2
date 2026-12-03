@@ -10,17 +10,18 @@
 </form>
 
 <table class="list">
-  <thead><tr><th>Name</th><th>Devices</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Name</th>{% if has_teams %}<th>Teams</th>{% endif %}<th>Devices</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for p in people %}
     <tr class="{% if not p.active %}inactive{% endif %}">
       <td class="name"><a href="/admin/people/{{ p.id }}">{{ p.name }}</a>{% if not p.active %} <span class="chip ghost">hidden</span>{% endif %}</td>
+      {% if has_teams %}<td class="muted">{{ p.team_names or '—' }}</td>{% endif %}
       <td>{% if p.device_count %}{{ p.device_count }}{% else %}<a href="/admin/devices?for={{ p.id }}" class="warn-text">Assign a device</a>{% endif %}</td>
       <td>{% if p.state == 'here' %}<span class="pill here">Here</span>{% elif p.state == 'away' %}<span class="muted">last seen {{ p.last_seen|when }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="right"><a href="/admin/people/{{ p.id }}">Edit</a></td>
     </tr>
   {% else %}
-    <tr><td colspan="4" class="empty">No one yet. Add people above, or import your v1 list below.</td></tr>
+    <tr><td colspan="{{ 5 if has_teams else 4 }}" class="empty">No one yet. Add people above, or import your v1 list below.</td></tr>
   {% endfor %}
   </tbody>
 </table>

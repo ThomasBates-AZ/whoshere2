@@ -899,3 +899,139 @@ def test_chat_card_icon_setting(db, monkeypatch, tmp_path):
     presence.apply_snapshot(db, snap({PHONE: AP1}, time.time()), GRACE)
     header = reply_for(parse_event(slash_event(1, "/whoshere", "")), db, s).card["card"]["header"]
     assert header["imageUrl"] == "https://www.example.org/whoshere.png" and header["imageType"] == "CIRCLE"
+
+
+# ---------------------------------------------------------------- teams
+
+def test_board_teams_filter_but_verdict_stays_campus_wide(db):
+    t0 = 9_000_000.0
+    alex = add_person(db, "Alex Rivera", PHONE)
+    sam = add_person(db, "Sam Ortiz", "28:de:cf:88:f7:a2")
+    add_person(db, "No Phone")
+    worship = db.run("INSERT INTO teams (name, created_at) VALUES ('Worship', 0)")
+    office = db.run("INSERT INTO teams (name, created_at) VALUES ('Office', 0)")
+    with db.connect() as conn:
+        presence.set_person_teams(conn, alex, [worship, office])
+        presence.set_person_teams(conn, sam, [office, 999])  # unknown team ignored
+    presence.apply_snapshot(db, snap({PHONE: AP1}, t0), GRACE)
+
+    b = presence.board(db, 3600, now=t0, team=office)
+    assert b["verdict"] == "occupied" and len(b["here_all"]) == 1
+    assert [p["name"] for p in b["people"]] == ["Alex Rivera", "Sam Ortiz"]
+    assert {t["name"]: (t["here"], t["total"]) for t in b["teams"]} == {"Office": (1, 2), "Worship": (1, 1)}
+    assert b["people"][0]["teams"] == ["Office", "Worship"]
+
+    # A team with nobody here still shows the campus as not clear
+    presence.apply_snapshot(db, snap({"28:de:cf:88:f7:a2": AP1}, t0 + 10), GRACE)
+    b = presence.board(db, 3600, now=t0 + 10, team=worship)
+    assert [p["name"] for p in b["people"]] == ["Alex Rivera"]
+    assert [p["leaving"] for p in b["here"]] == [True]  # still in the grace period
+    assert [p["name"] for p in b["here_all"]] == ["Alex Rivera", "Sam Ortiz"]
+    presence.apply_snapshot(db, snap({"28:de:cf:88:f7:a2": AP1}, t0 + GRACE + 20), GRACE)
+    b = presence.board(db, 3600, now=t0 + GRACE + 20, team=worship)
+    assert b["here"] == [] and b["verdict"] == "occupied"  # Worship is gone, Sam isn't
+    assert presence.board(db, 3600, now=t0, team=12345)["team"] is None
+
+    db.run("DELETE FROM teams WHERE id = ?", (office,))
+    assert db.one("SELECT COUNT(*) AS n FROM person_teams")["n"] == 1
+
+
+def test_export_import_keeps_teams(db, tmp_path):
+    a = add_person(db, "Alex Rivera", PHONE)
+    add_person(db, "Sam Ortiz")
+    tid = db.run("INSERT INTO teams (name, created_at) VALUES ('Worship', 0)")
+    db.run("INSERT INTO teams (name, created_at) VALUES ('Empty', 0)")
+    db.run("INSERT INTO person_teams VALUES (?, ?)", (a, tid))
+    from whoshere.backup import export_data, import_text
+    import json
+    data = export_data(db)
+    assert data["teams"] == ["Empty", "Worship"]
+    assert [p["teams"] for p in data["people"]] == [["Worship"], []]
+
+    other = Database(tmp_path / "other.db")
+    result = import_text(other, json.dumps(data))
+    assert result.teams_added == 2 and "2 teams added" in result.summary()
+    assert [tuple(r) for r in other.all(
+        "SELECT p.name, t.name FROM person_teams pt JOIN people p ON p.id = pt.person_id "
+        "JOIN teams t ON t.id = pt.team_id")] == [("Alex Rivera", "Worship")]
+    # importing again doesn't duplicate teams
+    assert import_text(other, json.dumps(data)).teams_added == 0
+    import_text(other, json.dumps(data), replace=True)
+    assert other.one("SELECT COUNT(*) AS n FROM teams")["n"] == 2
+
+
+def test_team_pages_and_register_teams(mock, tmp_path, monkeypatch):
+    """Admin creates a team, adds a member, the board drills down, and a phone signs up with a team."""
+    import http.cookiejar, json, re, threading, urllib.parse, urllib.request
+    import uvicorn
+    from whoshere.config import Settings
+    from whoshere.web import create_app
+
+    url, set_online = mock
+    def set_ips(d):
+        req = urllib.request.Request(url + "/_mock/ips", data=json.dumps(d).encode(), method="POST")
+        urllib.request.urlopen(req).read()
+
+    for k, v in {"DATA_DIR": str(tmp_path), "UNIFI_URL": url, "UNIFI_API_KEY": "test-key",
+                 "ADMIN_PASSWORD": "admin", "SELF_REGISTER": "true",
+                 "STAFF_WIFI_NAME": "Staff WiFi"}.items():
+        monkeypatch.setenv(k, v)
+    app = create_app(Settings.from_env(), start_poller=False)
+    db = app.state.db
+    sam = add_person(db, "Sam Ortiz", "28:de:cf:88:f7:a2")
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    while not server.started:
+        time.sleep(0.05)
+    base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    get = lambda p: opener.open(base + p).read().decode()
+
+    def post(path, fields, page=None):
+        page = page or get(path)
+        fields = list(fields) + [("csrf", re.search(r'name="csrf" value="([^"]+)"', page).group(1))]
+        return opener.open(base + path, data=urllib.parse.urlencode(fields).encode()).read().decode()
+
+    try:
+        assert "team-chip" not in get("/")  # no teams, no buttons
+        post("/login?next=/admin/teams", [("password", "admin")])
+        page = post("/admin/teams", [("action", "add"), ("name", "  Worship  Team ")])
+        assert "<h1>Worship Team</h1>" in page and "Sam Ortiz" in page
+        tid = db.one("SELECT id FROM teams")["id"]
+        assert "already a team" in post("/admin/teams", [("action", "add"), ("name", "worship team")])
+        post(f"/admin/teams/{tid}", [("action", "members"), ("person", str(sam))])
+        assert "Worship Team" in get("/admin/people")
+
+        board = get(f"/?team={tid}")
+        assert "Worship Team: 1 of 1 here" in board and "Sam Ortiz" in board
+        assert json.loads(get(f"/api/status?team={tid}"))["team"]["name"] == "Worship Team"
+        assert "Worship Team:" not in get("/?team=999")  # unknown team: back to everyone
+
+        # Person page: clear teams, then put back
+        post(f"/admin/people/{sam}", [("action", "teams")])
+        assert db.one("SELECT COUNT(*) AS n FROM person_teams")["n"] == 0
+        post(f"/admin/people/{sam}", [("action", "teams"), ("team", str(tid))])
+        get("/logout")
+
+        # Self-register with a team
+        set_online({PHONE: AP1})
+        set_ips({})
+        assert "10–15 minutes" in get("/register")
+        set_ips({PHONE: "127.0.0.1"})
+        form = get("/register")
+        assert "Your team(s)" in form and f'value="{tid}"' in form
+        post("/register", [("name", "Alex Rivera"), ("team", str(tid))], page=form)
+        assert [tuple(r) for r in db.all(
+            "SELECT p.name FROM person_teams pt JOIN people p ON p.id = pt.person_id ORDER BY p.name")] \
+            == [("Alex Rivera",), ("Sam Ortiz",)]
+
+        # Deleting the team keeps the people
+        post("/login?next=/admin/teams", [("password", "admin")])
+        post(f"/admin/teams/{tid}", [("action", "delete")])
+        assert db.one("SELECT COUNT(*) AS n FROM people")["n"] == 2
+        assert "team-chip" not in get(f"/?team={tid}")
+    finally:
+        set_ips({})
+        server.should_exit = True
+        t.join(5)
