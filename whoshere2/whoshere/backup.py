@@ -5,7 +5,8 @@ The export is a JSON file:
     {
       "format": "whoshere-export", "format_version": 1, "app_version": "2.3.0",
       "exported_at": "2026-11-19T14:10:00-07:00",
-      "people":    [{"id": 1, "name": "Alex Rivera", "active": true,
+      "teams":     ["Worship", "Office"],
+      "people":    [{"id": 1, "name": "Alex Rivera", "active": true, "teams": ["Worship"],
                      "devices": [{"mac": "90:83:3e:7d:d3:6b", "name": "Alexs-iPhone"}]}],
       "locations": [{"mac": "b7:c5:21:08:82:32", "name": "Sound Booth", "alias": "Sanctuary"}],
       "hidden_devices": ["3c:22:fb:10:20:30"],
@@ -37,6 +38,10 @@ def export_data(db: Database, include_history: bool = False, tz=None) -> dict:
     people = db.all("SELECT id, name, active FROM people ORDER BY name COLLATE NOCASE")
     devices = db.all("SELECT mac, person_id, client_name FROM devices "
                      "WHERE person_id IS NOT NULL ORDER BY mac")
+    team_names = {t["id"]: t["name"] for t in db.all("SELECT id, name FROM teams")}
+    teams_of: dict[int, list] = {}
+    for r in db.all("SELECT person_id, team_id FROM person_teams"):
+        teams_of.setdefault(r["person_id"], []).append(team_names[r["team_id"]])
     by_person: dict[int, list] = {}
     for d in devices:
         by_person.setdefault(d["person_id"], []).append({"mac": d["mac"], "name": d["client_name"] or ""})
@@ -46,7 +51,9 @@ def export_data(db: Database, include_history: bool = False, tz=None) -> dict:
         "format_version": FORMAT_VERSION,
         "app_version": __version__,
         "exported_at": datetime.now(tz).isoformat(timespec="seconds"),
+        "teams": sorted(team_names.values(), key=str.lower),
         "people": [{"id": p["id"], "name": p["name"], "active": bool(p["active"]),
+                    "teams": sorted(teams_of.get(p["id"], []), key=str.lower),
                     "devices": by_person.get(p["id"], [])} for p in people],
         "locations": [{"mac": r["mac"], "name": r["name"] or "", "alias": r["alias"]}
                       for r in db.all("SELECT mac, name, alias FROM locations ORDER BY mac")],
@@ -64,6 +71,7 @@ def export_data(db: Database, include_history: bool = False, tz=None) -> dict:
 @dataclass
 class ImportResult:
     people_added: int = 0
+    teams_added: int = 0
     people_updated: int = 0
     devices_assigned: int = 0
     locations_named: int = 0
@@ -74,6 +82,8 @@ class ImportResult:
         def n(count, one, many):
             return f"{count} {one if count == 1 else many}"
         parts = [n(self.people_added, "person", "people") + " added"]
+        if self.teams_added:
+            parts.append(n(self.teams_added, "team", "teams") + " added")
         if self.people_updated:
             parts.append(f"{self.people_updated} already here")
         parts.append(n(self.devices_assigned, "device", "devices") + " assigned")
@@ -128,6 +138,21 @@ def import_export(db: Database, data: dict, replace: bool = False) -> ImportResu
     now = time.time()
     id_map: dict = {}  # id in the file -> id in this database
     with db.connect() as conn:
+        team_ids: dict[str, int] = {r["name"].lower(): r["id"] for r in conn.execute("SELECT id, name FROM teams")}
+
+        def team_id(raw) -> int | None:
+            name = " ".join(str(raw or "").split())[:60]
+            if not name:
+                return None
+            if name.lower() not in team_ids:
+                team_ids[name.lower()] = conn.execute("INSERT INTO teams (name, created_at) VALUES (?, ?)",
+                                                      (name, now)).lastrowid
+                result.teams_added += 1
+            return team_ids[name.lower()]
+
+        for raw in data.get("teams") or []:
+            team_id(raw)
+
         for p in people:
             name = str(p.get("name", "")).strip()
             if not name:
@@ -143,6 +168,11 @@ def import_export(db: Database, data: dict, replace: bool = False) -> ImportResu
                 result.people_added += 1
             if "id" in p:
                 id_map[p["id"]] = pid
+            for raw in p.get("teams") or []:
+                tid = team_id(raw)
+                if tid:
+                    conn.execute("INSERT OR IGNORE INTO person_teams (person_id, team_id) VALUES (?, ?)",
+                                 (pid, tid))
 
             for d in p.get("devices") or []:
                 mac = normalize_mac(str(d.get("mac", "")))
@@ -205,6 +235,7 @@ def _wipe(db: Database) -> None:
     with db.connect() as conn:
         conn.execute("DELETE FROM events")
         conn.execute("DELETE FROM presence")
+        conn.execute("DELETE FROM teams")  # memberships go with them
         conn.execute("DELETE FROM people")  # device assignments clear via ON DELETE SET NULL
         conn.execute("UPDATE devices SET person_id = NULL, ignored = 0")
         conn.execute("UPDATE locations SET alias = NULL")

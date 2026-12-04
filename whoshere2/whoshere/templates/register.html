@@ -17,7 +17,7 @@
   <div class="flash warn">Your phone wasn't found on the Wi-Fi.</div>
   <p>Open this page <strong>on the phone you want to add</strong>, while it's connected to
     <strong>{{ staff_wifi }}</strong>. Turn off cellular data if you need to, so the page loads over Wi-Fi.</p>
-  <p class="note">Address seen: <span class="mono">{{ ip or 'unknown' }}</span>. If you just connected, wait a minute and try again.</p>
+  <p class="note">Address seen: <span class="mono">{{ ip or 'unknown' }}</span>. If you just connected, it can take the Wi-Fi system 10–15 minutes to notice your phone. Wait that long, then try again.</p>
   {% if masked %}
     <div class="flash error">The server can't see your phone's address: everyone shows up as <span class="mono">{{ ip }}</span>, Docker's internal address. Please tell an administrator: the container needs <code>NETWORK_MODE=host</code>.</div>
   {% endif %}
@@ -55,6 +55,14 @@
     <label>Your name <input name="name" required maxlength="80" autocomplete="name" placeholder="First and last name"></label>
     {% if need_code %}
       <label>Registration code <input name="code" required autocomplete="off"></label>
+    {% endif %}
+    {% if teams %}
+    <fieldset class="checks">
+      <legend>Your team(s) <span class="muted">(pick any that apply)</span></legend>
+      {% for t in teams %}
+        <label class="choice"><input type="checkbox" name="team" value="{{ t.id }}"> {{ t.name }}</label>
+      {% endfor %}
+    </fieldset>
     {% endif %}
     <button>Add my phone</button>
     <p class="note">If you're already on the board, use the same name so this phone is added to you.</p>

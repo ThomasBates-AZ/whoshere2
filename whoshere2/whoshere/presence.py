@@ -118,8 +118,32 @@ def location_names(db: Database) -> dict[str, str]:
             for r in db.all("SELECT mac, name, alias FROM locations")}
 
 
-def board(db: Database, stale_after: int, now: float | None = None) -> dict:
-    """Everything the board (and /api/status) shows."""
+def teams(db: Database) -> list:
+    return db.all("SELECT id, name FROM teams ORDER BY name COLLATE NOCASE")
+
+
+def team_ids_by_person(db: Database) -> dict[int, list[int]]:
+    out: dict[int, list[int]] = {}
+    for r in db.all("SELECT person_id, team_id FROM person_teams"):
+        out.setdefault(r["person_id"], []).append(r["team_id"])
+    return out
+
+
+def set_person_teams(conn, person_id: int, team_ids) -> None:
+    """Replace a person's teams. Unknown team ids are ignored. Takes an open connection."""
+    conn.execute("DELETE FROM person_teams WHERE person_id = ?", (person_id,))
+    for tid in {int(t) for t in team_ids}:
+        conn.execute("INSERT OR IGNORE INTO person_teams (person_id, team_id) "
+                     "SELECT ?, id FROM teams WHERE id = ?", (person_id, tid))
+
+
+def board(db: Database, stale_after: int, now: float | None = None, team: int | None = None) -> dict:
+    """Everything the board (and /api/status) shows.
+
+    The verdict ("All clear") always covers the whole campus. With a team, "people", "here"
+    and "untracked" are narrowed to that team's members; "team" describes it, and "teams"
+    lists every team with how many of its members are here.
+    """
     now = now or time.time()
     status = db.one("SELECT * FROM poll_status WHERE id = 1")
     names = location_names(db)
@@ -130,6 +154,7 @@ def board(db: Database, stale_after: int, now: float | None = None) -> dict:
            FROM people p LEFT JOIN presence pr ON pr.person_id = p.id
            WHERE p.active = 1""")
 
+    memberships = team_ids_by_person(db)
     people = []
     for r in rows:
         if r["device_count"] == 0:
@@ -147,6 +172,7 @@ def board(db: Database, stale_after: int, now: float | None = None) -> dict:
             "last_seen": r["last_seen"],
             "leaving": state == "here" and r["missing_since"] is not None,
             "wifi": r["ssid"] if state == "here" else None,
+            "team_ids": memberships.get(r["id"], []),
         })
     order = {"here": 0, "unknown": 1, "away": 2, "untracked": 3}
     people.sort(key=lambda p: (order[p["state"]], p["name"].lower()))
@@ -161,11 +187,26 @@ def board(db: Database, stale_after: int, now: float | None = None) -> dict:
     else:
         verdict = "clear"
 
+    team_list = []
+    for t in teams(db):
+        members = [p for p in people if t["id"] in p["team_ids"]]
+        team_list.append({"id": t["id"], "name": t["name"], "total": len(members),
+                          "here": sum(1 for p in members if p["state"] in ("here", "unknown"))})
+    names_by_id = {t["id"]: t["name"] for t in team_list}
+    for p in people:
+        p["teams"] = sorted((names_by_id[i] for i in p["team_ids"] if i in names_by_id), key=str.lower)
+    selected = next((t for t in team_list if t["id"] == team), None) if team is not None else None
+    shown = [p for p in people if selected["id"] in p["team_ids"]] if selected else people
+
     return {
         "verdict": verdict,
-        "here": here,
-        "people": people,
-        "untracked": [p for p in people if p["state"] == "untracked"],
+        "here_all": here,  # whole campus, for the banner
+        "everyone_total": len(people),
+        "here": [p for p in here if p in shown],
+        "people": shown,
+        "untracked": [p for p in shown if p["state"] == "untracked"],
+        "teams": team_list,
+        "team": selected,
         "last_success": last_success,
         "last_attempt": status["last_attempt"] if status else None,
         "last_error": status["last_error"] if status else None,

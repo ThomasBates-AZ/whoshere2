@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Teams · {{ title }}{% endblock %}
+{% block content %}
+<h1>Teams</h1>
+<p class="muted">Group people into teams so the board can show one team at a time. Someone can be on more than one team. The "All clear" banner always covers the whole campus.</p>
+<form method="post" class="inline card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="add">
+  <input name="name" placeholder="Team name, like Worship" maxlength="60" required>
+  <button>Add team</button>
+</form>
+
+<table class="list teams-list">
+  <thead><tr><th>Team</th><th>Members</th><th></th></tr></thead>
+  <tbody>
+  {% for t in teams %}
+    <tr>
+      <td class="name"><a href="/admin/teams/{{ t.id }}">{{ t.name }}</a></td>
+      <td class="muted">{{ t.members or 'Nobody yet' }}</td>
+      <td class="right"><a href="/admin/teams/{{ t.id }}">Edit</a> · <a href="/?team={{ t.id }}">Board</a></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="3" class="empty">No teams yet. Add one above.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

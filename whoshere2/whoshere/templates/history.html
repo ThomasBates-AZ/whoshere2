@@ -19,6 +19,12 @@
     <option value="">Everyone</option>
     {% for p in people %}<option value="{{ p.id }}" {% if person == p.id|string %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
   </select>
+  {% if teams and not selected %}
+  <select name="team" onchange="this.form.submit()">
+    <option value="">All teams</option>
+    {% for t in teams %}<option value="{{ t.id }}" {% if team == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
   <select name="days" onchange="this.form.submit()">
     {% for d, label in [(1,'Last 24 hours'),(7,'Last 7 days'),(30,'Last 30 days'),(90,'Last 90 days'),(365,'Last year')] %}
       <option value="{{ d }}" {% if days == d %}selected{% endif %}>{{ label }}</option>

@@ -90,25 +90,34 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     def back(url: str) -> RedirectResponse:
         return RedirectResponse(url, status_code=303)
 
+    def team_param(request: Request) -> int | None:
+        t = request.query_params.get("team", "")
+        return int(t) if t.isdigit() else None
+
     # ----- public / viewer pages
 
     async def board_page(request: Request):
         if not can_view(request):
             return to_login(request)
-        state = presence.board(db, settings.stale_after)
+        team = team_param(request)
+        state = presence.board(db, settings.stale_after, team=team)
+        if team is not None and state["team"] is None:
+            return back("/")  # team was deleted
         return render(request, "board.html", b=state, refresh=30, live=True)
 
     async def api_status(request: Request):
         if not can_view(request):
             return JSONResponse({"error": "login required"}, status_code=401)
-        state = presence.board(db, settings.stale_after)
+        state = presence.board(db, settings.stale_after, team=team_param(request))
         return JSONResponse({
             "all_clear": state["verdict"] == "clear",
             "verdict": state["verdict"],
             "on_site": [{"name": p["name"], "location": p["location"], "wifi": p["wifi"], "since": p["since"],
                          "last_seen": p["last_seen"], "leaving": p["leaving"]} for p in state["here"]],
-            "people": [{k: p[k] for k in ("name", "state", "location", "wifi", "since", "last_seen")}
+            "people": [{k: p[k] for k in ("name", "state", "location", "wifi", "since", "last_seen", "teams")}
                        for p in state["people"]],
+            "team": state["team"],
+            "teams": state["teams"],
             "last_success": state["last_success"],
             "last_error": state["last_error"],
         })
@@ -138,12 +147,16 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             days = 7
         days = days if days in (1, 7, 30, 90, 365) else 7
         person = request.query_params.get("person", "")
+        team = team_param(request)
         sql = ("SELECT e.*, p.name FROM events e JOIN people p ON p.id = e.person_id "
                "WHERE e.at >= ?")
         params: list = [time.time() - days * 86400]
         if person.isdigit():
             sql += " AND e.person_id = ?"
             params.append(int(person))
+        elif team is not None:
+            sql += " AND e.person_id IN (SELECT person_id FROM person_teams WHERE team_id = ?)"
+            params.append(team)
         sql += " ORDER BY e.at DESC LIMIT 2000"
         events = db.all(sql, tuple(params))
         names = presence.location_names(db)
@@ -165,7 +178,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                 if row:
                     selected = {"id": row["id"], "name": row["name"], "state": "hidden"}
         return render(request, "history.html", live=True, grouped=grouped, people=people, selected=selected,
-                      days=days, person=person, truncated=len(events) >= 2000)
+                      days=days, person=person, truncated=len(events) >= 2000,
+                      teams=presence.teams(db), team=team if not person.isdigit() else None)
 
     # ----- self-registration: staff add their own phone
 
@@ -229,6 +243,10 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                 else:
                     pid = conn.execute("INSERT INTO people (name, created_at) VALUES (?, ?)",
                                        (name, time.time())).lastrowid
+                # Add the teams they ticked; teams an admin already gave them are kept.
+                for tid in {int(t) for t in form.getlist("team") if str(t).isdigit()}:
+                    conn.execute("INSERT OR IGNORE INTO person_teams (person_id, team_id) "
+                                 "SELECT ?, id FROM teams WHERE id = ?", (pid, tid))
                 conn.execute(
                     """INSERT INTO devices (mac, person_id, client_name, first_seen, last_seen, connected)
                        VALUES (?, ?, ?, ?, ?, 1)
@@ -240,7 +258,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             return render(request, "register.html", step="done", client=client, person_name=name)
 
         return render(request, "register.html", step="form", client=client,
-                      need_code=bool(settings.register_code))
+                      need_code=bool(settings.register_code), teams=presence.teams(db))
 
     # ----- login
 
@@ -302,10 +320,13 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
 
         people = db.all(
             """SELECT p.*, pr.state, pr.last_seen,
-                      (SELECT COUNT(*) FROM devices d WHERE d.person_id = p.id) AS device_count
+                      (SELECT COUNT(*) FROM devices d WHERE d.person_id = p.id) AS device_count,
+                      (SELECT group_concat(name, ', ') FROM (
+                          SELECT t.name FROM teams t JOIN person_teams pt ON pt.team_id = t.id
+                          WHERE pt.person_id = p.id ORDER BY t.name COLLATE NOCASE)) AS team_names
                FROM people p LEFT JOIN presence pr ON pr.person_id = p.id
                ORDER BY p.active DESC, p.name COLLATE NOCASE""")
-        return render(request, "people.html", people=people)
+        return render(request, "people.html", people=people, has_teams=bool(presence.teams(db)))
 
     async def person_page(request: Request):
         if (r := admin_guard(request)):
@@ -341,12 +362,18 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             elif action == "unassign":
                 unassign_device(str(form.get("mac", "")))
                 flash(request, "Device removed from this person.")
+            elif action == "teams":
+                with db.connect() as conn:
+                    presence.set_person_teams(conn, int(pid),
+                                              [t for t in form.getlist("team") if str(t).isdigit()])
+                flash(request, "Teams saved.")
             return back(f"/admin/people/{pid}")
 
         devices = db.all("SELECT * FROM devices WHERE person_id = ? ORDER BY last_seen DESC", (pid,))
         events = db.all("SELECT * FROM events WHERE person_id = ? ORDER BY at DESC LIMIT 25", (pid,))
         return render(request, "person.html", person=person, devices=devices, events=events,
-                      names=presence.location_names(db))
+                      names=presence.location_names(db), teams=presence.teams(db),
+                      my_teams=set(presence.team_ids_by_person(db).get(int(pid), [])))
 
     def assign_device(request: Request, mac: str, pid: int | None) -> None:
         with db.connect() as conn:
@@ -370,6 +397,74 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                                     (row["person_id"],)).fetchone()[0]
                 if left == 0:  # no devices left: forget presence so it starts fresh later
                     conn.execute("DELETE FROM presence WHERE person_id = ?", (row["person_id"],))
+
+    # ----- admin: teams
+
+    async def teams_page(request: Request):
+        if (r := admin_guard(request)):
+            return r
+        if request.method == "POST":
+            form = await checked_form(request)
+            if form is not None and form.get("action") == "add":
+                name = " ".join(str(form.get("name", "")).split())[:60]
+                if not name:
+                    flash(request, "Enter a team name.", "error")
+                elif db.one("SELECT 1 FROM teams WHERE lower(name) = lower(?)", (name,)):
+                    flash(request, f"There's already a team called {name}.", "error")
+                else:
+                    tid = db.run("INSERT INTO teams (name, created_at) VALUES (?, ?)", (name, time.time()))
+                    flash(request, f"Added {name}. Now tick who's on it.")
+                    return back(f"/admin/teams/{tid}")
+            return back("/admin/teams")
+        rows = db.all(
+            """SELECT t.id, t.name,
+                      (SELECT group_concat(name, ', ') FROM (
+                          SELECT p.name FROM people p JOIN person_teams pt ON pt.person_id = p.id
+                          WHERE pt.team_id = t.id ORDER BY p.name COLLATE NOCASE)) AS members,
+                      (SELECT COUNT(*) FROM person_teams pt WHERE pt.team_id = t.id) AS member_count
+               FROM teams t ORDER BY t.name COLLATE NOCASE""")
+        return render(request, "teams.html", teams=rows)
+
+    async def team_page(request: Request):
+        if (r := admin_guard(request)):
+            return r
+        tid = request.path_params["tid"]
+        team = db.one("SELECT * FROM teams WHERE id = ?", (tid,))
+        if not team:
+            return back("/admin/teams")
+        if request.method == "POST":
+            form = await checked_form(request)
+            if form is None:
+                return back(f"/admin/teams/{tid}")
+            action = form.get("action")
+            if action == "rename":
+                name = " ".join(str(form.get("name", "")).split())[:60]
+                clash = db.one("SELECT 1 FROM teams WHERE lower(name) = lower(?) AND id != ?", (name, tid))
+                if not name:
+                    flash(request, "Enter a team name.", "error")
+                elif clash:
+                    flash(request, f"There's already a team called {name}.", "error")
+                else:
+                    db.run("UPDATE teams SET name = ? WHERE id = ?", (name, tid))
+                    flash(request, "Team name saved.")
+            elif action == "members":
+                chosen = {int(p) for p in form.getlist("person") if str(p).isdigit()}
+                with db.connect() as conn:
+                    conn.execute("DELETE FROM person_teams WHERE team_id = ?", (tid,))
+                    for pid in chosen:
+                        conn.execute("INSERT OR IGNORE INTO person_teams (person_id, team_id) "
+                                     "SELECT id, ? FROM people WHERE id = ?", (tid, pid))
+                flash(request, f"{team['name']} now has {len(chosen)} {'member' if len(chosen) == 1 else 'members'}.")
+            elif action == "delete":
+                db.run("DELETE FROM teams WHERE id = ?", (tid,))
+                flash(request, f"Deleted the {team['name']} team. Nobody was removed from the board.")
+                return back("/admin/teams")
+            return back(f"/admin/teams/{tid}")
+        people = db.all(
+            """SELECT p.id, p.name, p.active,
+                      EXISTS(SELECT 1 FROM person_teams pt WHERE pt.person_id = p.id AND pt.team_id = ?) AS member
+               FROM people p ORDER BY p.active DESC, p.name COLLATE NOCASE""", (tid,))
+        return render(request, "team.html", team=team, people=people)
 
     # ----- admin: devices (auto-discovered from UniFi)
 
@@ -675,6 +770,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Route("/admin", admin_root),
         Route("/admin/people", people_page, methods=["GET", "POST"]),
         Route("/admin/people/{pid:int}", person_page, methods=["GET", "POST"]),
+        Route("/admin/teams", teams_page, methods=["GET", "POST"]),
+        Route("/admin/teams/{tid:int}", team_page, methods=["GET", "POST"]),
         Route("/admin/devices", devices_page, methods=["GET", "POST"]),
         Route("/admin/locations", locations_page, methods=["GET", "POST"]),
         Route("/admin/status", status_page, methods=["GET", "POST"]),
