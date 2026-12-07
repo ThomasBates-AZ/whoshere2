@@ -60,6 +60,13 @@ class Settings:
     chat_avatar_url: str           # public https image for the card header; empty = no image
     board_url: str                 # link added to Chat replies, e.g. https://whoshere.ironwoodchurch.org
 
+    # Sign in with Google (GOOGLE_LOGIN=true): only these accounts can see the board
+    google_login: bool
+    google_client_id: str
+    google_client_secret: str
+    google_login_allowed: tuple[str, ...]  # emails and @domains
+    google_login_days: int                 # sign in again after this many days
+
     # Web
     title: str
     admin_password: str
@@ -123,6 +130,7 @@ class Settings:
             board_url=_str("BOARD_URL").rstrip("/"),
             chat_avatar_url=_str("CHAT_AVATAR_URL"),
             wifi_networks=wifi_networks,
+            **_google_login(),
             title=_str("SITE_TITLE", "Who's Here?") or "Who's Here?",
             admin_password=os.environ.get("ADMIN_PASSWORD", ""),
             view_password=os.environ.get("VIEW_PASSWORD", ""),
@@ -130,6 +138,26 @@ class Settings:
             timezone=tz,
             data_dir=data_dir,
         )
+
+
+def _google_login() -> dict:
+    on = _bool("GOOGLE_LOGIN", False)
+    cfg = dict(
+        google_login=on,
+        google_client_id=_str("GOOGLE_CLIENT_ID"),
+        google_client_secret=_str("GOOGLE_CLIENT_SECRET"),
+        google_login_allowed=tuple(dict.fromkeys(
+            a.strip().lower() for a in _str("GOOGLE_LOGIN_ALLOWED").split(",") if a.strip())),
+        google_login_days=_int("GOOGLE_LOGIN_DAYS", 30, minimum=1),
+    )
+    if on:
+        if not cfg["google_client_id"] or not cfg["google_client_secret"]:
+            raise SystemExit("GOOGLE_LOGIN=true needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET "
+                             "(README, \"Sign in with Google\")")
+        if not cfg["google_login_allowed"]:
+            raise SystemExit("GOOGLE_LOGIN=true needs GOOGLE_LOGIN_ALLOWED, e.g. @ironwoodchurch.org, "
+                             "so only your staff can sign in")
+    return cfg
 
 
 def _chat_subscription() -> str:

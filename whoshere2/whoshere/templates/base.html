@@ -31,7 +31,7 @@
       <a href="/admin/chat" {% if path.startswith('/admin/chat') %}class="on"{% endif %}>Google Chat</a>
     {% endif %}
     <a href="/help" {% if path.startswith('/help') %}class="on"{% endif %}>Help</a>
-    {% if role %}<a href="/logout" class="quiet">Sign out</a>
+    {% if role %}<a href="/logout" class="quiet"{% if google_name %} title="Signed in as {{ google_name }}"{% endif %}>Sign out</a>
     {% elif admin_enabled %}<a href="/login?next=/admin/people" class="quiet">Admin</a>{% endif %}
   </nav>
 </header>

@@ -1035,3 +1035,126 @@ def test_team_pages_and_register_teams(mock, tmp_path, monkeypatch):
         set_ips({})
         server.should_exit = True
         t.join(5)
+
+
+# ---------------------------------------------------------------- sign in with Google
+
+def test_google_login_required_to_view(tmp_path, monkeypatch):
+    """GOOGLE_LOGIN=true: the board needs a Google sign-in from an allowed account, and the
+    sign-in only lasts GOOGLE_LOGIN_DAYS from when it happened."""
+    import http.cookiejar, threading, urllib.error, urllib.parse, urllib.request
+    import jwt as pyjwt
+    import uvicorn
+    from whoshere import glogin
+    from whoshere.config import Settings
+    from whoshere.web import create_app
+
+    for k, v in {"DATA_DIR": str(tmp_path), "ADMIN_PASSWORD": "admin", "VIEW_PASSWORD": "view",
+                 "GOOGLE_LOGIN": "true", "GOOGLE_CLIENT_ID": "cid.apps.googleusercontent.com",
+                 "GOOGLE_CLIENT_SECRET": "secret", "BOARD_URL": "",
+                 "GOOGLE_LOGIN_ALLOWED": "@example.org, guest.helper@gmail.com"}.items():
+        monkeypatch.setenv(k, v)
+    settings = Settings.from_env()
+    assert settings.google_login_days == 30
+
+    claims = {}
+    def fake_token(s, code, redirect_uri):
+        assert code == "the-code" and redirect_uri.endswith("/auth/google/callback")
+        return 200, {"id_token": pyjwt.encode(claims, "x" * 32, algorithm="HS256")}
+    monkeypatch.setattr(glogin, "_post_token", fake_token)
+
+    app = create_app(settings, start_poller=False)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    while not server.started:
+        time.sleep(0.05)
+    base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **kw):
+            return None
+
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+
+    def get(path):
+        """(status, Location or body)"""
+        try:
+            r = opener.open(base + path)
+            return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Location") or e.read().decode()
+
+    def sign_in(**c):
+        status, google = get("/auth/google?next=/history")
+        assert status == 303 and google.startswith(glogin.AUTH_URL)
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(google).query)
+        assert q["client_id"] == ["cid.apps.googleusercontent.com"] and "hd" not in q
+        claims.clear()
+        claims.update({"iss": "https://accounts.google.com", "aud": "cid.apps.googleusercontent.com",
+                       "exp": time.time() + 3600, "nonce": q["nonce"][0], "email_verified": True, **c})
+        return get(f"/auth/google/callback?state={q['state'][0]}&code=the-code")
+
+    try:
+        # Not signed in: board, history, help and the API are all closed
+        assert get("/") == (303, "/login?next=/")
+        assert get("/api/status")[0] == 401
+        assert get("/help")[0] == 303
+        status, page = get("/login?next=/")
+        assert "Sign in with Google" in page and 'name="password"' not in page
+        assert get("/healthz") == (200, "ok")
+
+        # The view password no longer opens the board
+        status, page = get("/login?next=/admin/people")
+        assert 'name="password"' in page
+
+        # Wrong state is refused
+        assert get("/auth/google/callback?state=nope&code=x") == (303, "/login")
+
+        # A personal account that isn't on the list
+        assert sign_in(email="someone@gmail.com", name="Some One") == (303, "/login?next=/history")
+        # A personal Google account using a work address (no Workspace hd claim)
+        assert sign_in(email="alex@example.org", name="Alex") == (303, "/login?next=/history")
+        assert get("/")[0] == 303
+
+        # A Workspace account in the allowed domain
+        assert sign_in(email="Alex@example.org", hd="example.org", name="Alex Rivera") == (303, "/history")
+        assert get("/")[0] == 200 and get("/api/status")[0] == 200
+
+        # 31 days later the sign-in has run out, even though the cookie is still there
+        real = time.time
+        monkeypatch.setattr(time, "time", lambda: real() + 31 * 86400)
+        assert get("/") == (303, "/login?next=/")
+        monkeypatch.setattr(time, "time", real)
+        assert get("/")[0] == 303  # and it was cleared, not just hidden
+
+        # A single listed outside email works too
+        assert sign_in(email="guest.helper@gmail.com", name="Helper") == (303, "/history")
+        assert get("/")[0] == 200
+        get("/logout")
+        assert get("/")[0] == 303
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_google_login_settings(monkeypatch, tmp_path):
+    from whoshere import glogin
+    from whoshere.config import Settings
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("GOOGLE_LOGIN", "true")
+    with pytest.raises(SystemExit, match="GOOGLE_CLIENT_ID"):
+        Settings.from_env()
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "s")
+    with pytest.raises(SystemExit, match="GOOGLE_LOGIN_ALLOWED"):
+        Settings.from_env()
+    monkeypatch.setenv("GOOGLE_LOGIN_ALLOWED", "@Example.org")
+    monkeypatch.setenv("GOOGLE_LOGIN_DAYS", "14")
+    s = Settings.from_env()
+    assert s.google_login_allowed == ("@example.org",) and s.google_login_days == 14
+    assert "hd=example.org" in glogin.auth_url(s, "https://x/auth/google/callback", "st", "n")
+    assert glogin.allowed(s, "a@example.org", "example.org")
+    assert not glogin.allowed(s, "a@example.org.evil.com", "example.org")
+    assert not glogin.allowed(s, "a@example.org", None)

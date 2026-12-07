@@ -7,6 +7,16 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.10.0",
+        "date": "2026-12-07",
+        "changes": [
+            "New setting GOOGLE_LOGIN: when on, staff must sign in with their Google Workspace account to see the board, History, Help and /api/status",
+            "GOOGLE_LOGIN_ALLOWED picks who can sign in: @domains (Workspace accounts only) and/or individual email addresses for people outside the domain",
+            "A Google sign-in lasts 30 days from when it happened (GOOGLE_LOGIN_DAYS), then the board asks again",
+            "Admins still sign in with ADMIN_PASSWORD; VIEW_PASSWORD is ignored while Google sign-in is on. Add my phone and Google Chat work as before",
+        ],
+    },
+    {
         "version": "3.9.0",
         "date": "2026-12-03",
         "changes": [

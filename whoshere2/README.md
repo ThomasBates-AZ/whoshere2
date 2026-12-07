@@ -131,6 +131,20 @@ Phones keep Private Wi-Fi Address per network, so staff need it **off on each st
 
 With an API key, the network names come from UniFi's classic client list, read with the same key. If a console doesn't allow that, everything else keeps working without network names, and **Status** says so.
 
+## Sign in with Google
+
+Set `GOOGLE_LOGIN=true` and the board, History, Help and `/api/status` need a Google sign-in. Admin pages still use `ADMIN_PASSWORD`, and "Add my phone" and Google Chat are unaffected.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) (the Google Chat project is fine), open **APIs & Services → OAuth consent screen**. Choose **Internal** so only your Workspace can use it, and fill in the app name and support email.
+2. **APIs & Services → Credentials → Create credentials → OAuth client ID**. Type: **Web application**. Under **Authorized redirect URIs** add `https://whoshere.ironwoodchurch.org/auth/google/callback` (your `BOARD_URL` + `/auth/google/callback`).
+3. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, set `GOOGLE_LOGIN_ALLOWED`, and restart.
+
+`GOOGLE_LOGIN_ALLOWED` takes `@domains` and individual email addresses, comma-separated: `@ironwoodchurch.org, volunteer.name@gmail.com`. A `@domain` entry only accepts Google Workspace accounts in that domain. To let in someone outside it, list their address and switch the consent screen to **External** (in testing mode, add them as a test user).
+
+A sign-in lasts `GOOGLE_LOGIN_DAYS` (30) from when it happened, however often the board is opened in between; then the board asks again. Google sign-in needs the board's real `https` address, so set `BOARD_URL` and open the board there.
+
+Scripts that read `/api/status` (Home Assistant, an alarm panel) can't sign in with Google, so they stop working while this is on.
+
 ## Google Chat
 
 Staff can ask Who's Here from Google Chat:
@@ -241,7 +255,11 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 | `UNIFI_SITE` | `default` | Site name or short code |
 | `UNIFI_VERIFY_SSL` | `false` | UniFi uses a self-signed certificate |
 | `ADMIN_PASSWORD` | | Required to manage people/devices |
-| `VIEW_PASSWORD` | | Optional password for the board and history |
+| `VIEW_PASSWORD` | | Optional password for the board and history (ignored when `GOOGLE_LOGIN` is on) |
+| `GOOGLE_LOGIN` | `false` | Require a Google Workspace sign-in to see the board (see [Sign in with Google](#sign-in-with-google)) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | | OAuth client for Google sign-in |
+| `GOOGLE_LOGIN_ALLOWED` | `@ironwoodchurch.org` | Who can sign in: `@domains` and/or individual emails |
+| `GOOGLE_LOGIN_DAYS` | `30` | Days a Google sign-in lasts before the board asks again |
 | `SITE_TITLE` | `Who's Here?` | |
 | `TZ` | `America/Phoenix` | |
 | `POLL_INTERVAL_SECONDS` | `60` | |
@@ -266,7 +284,7 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 
 ## JSON API
 
-`GET /api/status` returns the board as JSON (uses `VIEW_PASSWORD` if set), handy for a wall display, Home Assistant, or an alarm-panel script:
+`GET /api/status` returns the board as JSON (uses `VIEW_PASSWORD` if set, or a Google sign-in when `GOOGLE_LOGIN` is on), handy for a wall display, Home Assistant, or an alarm-panel script:
 
 ```json
 {
