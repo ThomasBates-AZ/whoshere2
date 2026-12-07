@@ -7,6 +7,13 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.11.0",
+        "date": "2026-12-07",
+        "changes": [
+            "Fixed Google sign-in failing with \"redirect_uri_mismatch\" behind a reverse proxy: the return address sent to Google now always uses https (except for localhost)",
+        ],
+    },
+    {
         "version": "3.10.0",
         "date": "2026-12-07",
         "changes": [

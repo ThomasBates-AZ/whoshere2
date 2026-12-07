@@ -1158,3 +1158,32 @@ def test_google_login_settings(monkeypatch, tmp_path):
     assert glogin.allowed(s, "a@example.org", "example.org")
     assert not glogin.allowed(s, "a@example.org.evil.com", "example.org")
     assert not glogin.allowed(s, "a@example.org", None)
+
+
+def test_google_redirect_uri_is_https(tmp_path, monkeypatch):
+    """Behind a reverse proxy the app sees http://, but Google needs https:// for real hosts."""
+    from urllib.parse import parse_qs, urlsplit
+    from starlette.requests import Request
+    from whoshere.config import Settings
+    from whoshere.web import create_app
+
+    for k, v in {"DATA_DIR": str(tmp_path), "GOOGLE_LOGIN": "true", "GOOGLE_CLIENT_ID": "cid",
+                 "GOOGLE_CLIENT_SECRET": "s", "GOOGLE_LOGIN_ALLOWED": "@example.org"}.items():
+        monkeypatch.setenv(k, v)
+
+    async def start(board_url, host):
+        monkeypatch.setenv("BOARD_URL", board_url)
+        app = create_app(Settings.from_env(), start_poller=False)
+        route = next(r for r in app.routes if getattr(r, "path", "") == "/auth/google")
+        scope = {"type": "http", "method": "GET", "path": "/auth/google", "query_string": b"",
+                 "headers": [(b"host", host.encode())], "scheme": "http", "server": (host, 80),
+                 "session": {}, "app": app}
+        resp = await route.endpoint(Request(scope))
+        return parse_qs(urlsplit(resp.headers["location"]).query)["redirect_uri"][0]
+
+    import asyncio
+    run = lambda *a: asyncio.run(start(*a))
+    assert run("", "whoshere.example.org") == "https://whoshere.example.org/auth/google/callback"
+    assert run("http://whoshere.example.org", "whoshere.example.org") == \
+        "https://whoshere.example.org/auth/google/callback"
+    assert run("", "localhost:8080") == "http://localhost:8080/auth/google/callback"

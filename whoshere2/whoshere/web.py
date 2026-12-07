@@ -306,7 +306,14 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     # ----- sign in with Google (GOOGLE_LOGIN=true)
 
     def google_redirect_uri(request: Request) -> str:
-        return (settings.board_url or str(request.base_url).rstrip("/")) + "/auth/google/callback"
+        """Where Google sends people back. Google only accepts http:// for localhost, and a
+        reverse proxy that handles HTTPS makes the app see plain http, so any other address
+        always uses https."""
+        base = urllib.parse.urlsplit(settings.board_url or str(request.base_url))
+        scheme = base.scheme
+        if scheme == "http" and base.hostname not in ("localhost", "127.0.0.1", "::1"):
+            scheme = "https"
+        return urllib.parse.urlunsplit((scheme, base.netloc, base.path.rstrip("/") + "/auth/google/callback", "", ""))
 
     async def google_start(request: Request):
         if not settings.google_login:
