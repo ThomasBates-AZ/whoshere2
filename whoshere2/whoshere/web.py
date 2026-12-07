@@ -8,6 +8,7 @@ import json
 import logging
 import secrets
 import time
+import urllib.parse
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -28,7 +29,7 @@ from .backup import ImportError_, export_data, import_text
 from .importer import import_v1
 from .netcheck import masked_by_docker
 from .gchat import ChatBridge, ChatSetupError, check_key
-from . import chatbot
+from . import chatbot, glogin
 from .timefmt import make_filters
 from .macutil import is_randomized, normalize_mac
 from .poller import Poller
@@ -51,7 +52,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     templates.env.globals.update(title=settings.title, version=__version__, changelog=CHANGELOG,
                                  is_randomized=is_randomized, self_register=settings.self_register,
                                  staff_wifi=settings.staff_wifi, show_wifi=settings.show_wifi_network,
-                                 wifi_networks=settings.wifi_networks)
+                                 wifi_networks=settings.wifi_networks, google_login=settings.google_login)
 
     # ----- helpers
 
@@ -67,7 +68,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         request.session.setdefault("flash", []).append([kind, message])
 
     def render(request: Request, name: str, **ctx) -> Response:
-        ctx.update(role=role(request), csrf=csrf_token(request),
+        ctx.update(role=role(request), csrf=csrf_token(request), google_name=request.session.get("google_name"),
                    flashes=request.session.pop("flash", []),
                    admin_enabled=bool(settings.admin_password), path=request.url.path)
         return templates.TemplateResponse(request, name, ctx)
@@ -75,7 +76,22 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     def to_login(request: Request) -> RedirectResponse:
         return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
 
+    def google_signed_in(request: Request) -> bool:
+        """A Google sign-in counts for GOOGLE_LOGIN_DAYS from when it happened, however
+        often the board is opened in between; after that, sign in again."""
+        at = request.session.get("google_at")
+        if request.session.get("google_email") and at and time.time() - at < settings.google_login_days * 86400:
+            return True
+        if request.session.get("google_email"):
+            for k in ("google_email", "google_name", "google_at"):
+                request.session.pop(k, None)
+            if request.session.get("role") == "viewer":
+                request.session.pop("role")
+        return False
+
     def can_view(request: Request) -> bool:
+        if settings.google_login:
+            return google_signed_in(request) or role(request) == "admin"
         return not settings.view_password or role(request) in ("viewer", "admin")
 
     def is_admin(request: Request) -> bool:
@@ -276,12 +292,61 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             if settings.admin_password and hmac.compare_digest(pw, settings.admin_password):
                 request.session["role"] = "admin"
                 return back(nxt)
-            if settings.view_password and hmac.compare_digest(pw, settings.view_password):
+            if (settings.view_password and not settings.google_login
+                    and hmac.compare_digest(pw, settings.view_password)):
                 request.session["role"] = "viewer"
                 return back(nxt if not nxt.startswith("/admin") else "/")
             flash(request, "That password didn't work.", "error")
-            return back(f"/login?next={nxt}")
-        return render(request, "login.html", next=nxt)
+            return back(f"/login?next={nxt}" + ("&admin=1" if settings.google_login else ""))
+        return render(request, "login.html", next=nxt,
+                      password_form=bool(settings.admin_password) and (not settings.google_login or
+                                                                       nxt.startswith("/admin")
+                                                                       or request.query_params.get("admin") == "1"))
+
+    # ----- sign in with Google (GOOGLE_LOGIN=true)
+
+    def google_redirect_uri(request: Request) -> str:
+        return (settings.board_url or str(request.base_url).rstrip("/")) + "/auth/google/callback"
+
+    async def google_start(request: Request):
+        if not settings.google_login:
+            return back("/login")
+        nxt = request.query_params.get("next", "/")
+        if not nxt.startswith("/") or nxt.startswith("//"):
+            nxt = "/"
+        # Google sends people back to BOARD_URL; start there too so the sign-in cookie matches.
+        if settings.board_url:
+            want = urllib.parse.urlsplit(settings.board_url).netloc.lower()
+            if want and request.url.netloc.lower() != want:
+                return back(settings.board_url + "/auth/google?" + urllib.parse.urlencode({"next": nxt}))
+        state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+        request.session["google_flow"] = {"state": state, "nonce": nonce, "next": nxt, "at": time.time()}
+        return back(glogin.auth_url(settings, google_redirect_uri(request), state, nonce))
+
+    async def google_callback(request: Request):
+        flow = request.session.pop("google_flow", None)
+        qp = request.query_params
+        if not settings.google_login:
+            return back("/")
+        if not flow or time.time() - flow.get("at", 0) > 600 or \
+                not hmac.compare_digest(qp.get("state", ""), flow.get("state", "")):
+            flash(request, "That sign-in link expired; please try again.", "error")
+            return back("/login")
+        if qp.get("error") or not qp.get("code"):
+            flash(request, "Google sign-in was cancelled.", "error")
+            return back(f"/login?next={flow['next']}")
+        try:
+            who = await asyncio.to_thread(glogin.finish, settings, qp["code"],
+                                          google_redirect_uri(request), flow["nonce"])
+        except glogin.LoginError as e:
+            log.info("Google sign-in refused: %s", e)
+            flash(request, str(e), "error")
+            return back(f"/login?next={flow['next']}")
+        request.session.update(google_email=who["email"], google_name=who["name"], google_at=time.time())
+        if role(request) != "admin":
+            request.session["role"] = "viewer"
+        log.info("Google sign-in: %s", who["email"])
+        return back(flow["next"])
 
     async def logout(request: Request):
         request.session.clear()
@@ -767,6 +832,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Route("/register", register_page, methods=["GET", "POST"]),
         Route("/login", login, methods=["GET", "POST"]),
         Route("/logout", logout),
+        Route("/auth/google", google_start),
+        Route("/auth/google/callback", google_callback),
         Route("/admin", admin_root),
         Route("/admin/people", people_page, methods=["GET", "POST"]),
         Route("/admin/people/{pid:int}", person_page, methods=["GET", "POST"]),
@@ -784,7 +851,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Mount("/static", StaticFiles(directory=str(HERE / "static")), name="static"),
     ]
     middleware = [Middleware(SessionMiddleware, secret_key=settings.secret_key,
-                             session_cookie="whoshere_session", max_age=60 * 60 * 24 * 30,
+                             session_cookie="whoshere_session",
+                             max_age=60 * 60 * 24 * max(30, settings.google_login_days + 1),
                              same_site="lax")]
     app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
     app.state.db = db
