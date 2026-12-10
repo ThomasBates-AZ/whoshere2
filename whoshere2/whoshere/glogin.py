@@ -28,7 +28,8 @@ class LoginError(Exception):
     """Sign-in failed; the message is shown to the person."""
 
 
-def auth_url(settings: Settings, redirect_uri: str, state: str, nonce: str) -> str:
+def auth_url(settings: Settings, redirect_uri: str, state: str, nonce: str, extra: bool = False) -> str:
+    """extra: accounts were added on the Access page, so don't limit Google's picker to one domain."""
     params = {
         "client_id": settings.google_client_id,
         "redirect_uri": redirect_uri,
@@ -39,7 +40,7 @@ def auth_url(settings: Settings, redirect_uri: str, state: str, nonce: str) -> s
         "prompt": "select_account",
     }
     domains = [a[1:] for a in settings.google_login_allowed if a.startswith("@")]
-    if len(domains) == 1 and len(settings.google_login_allowed) == 1:
+    if len(domains) == 1 and len(settings.google_login_allowed) == 1 and not extra:
         params["hd"] = domains[0]  # only offer accounts from that Workspace
     return AUTH_URL + "?" + urllib.parse.urlencode(params)
 
@@ -52,8 +53,9 @@ def _post_token(settings: Settings, code: str, redirect_uri: str):
     return _http("POST", TOKEN_URL, body, {"Content-Type": "application/x-www-form-urlencoded"})
 
 
-def finish(settings: Settings, code: str, redirect_uri: str, nonce: str) -> dict:
-    """Blocking; run in a thread. Returns {"email", "name"} for an allowed account."""
+def finish(settings: Settings, code: str, redirect_uri: str, nonce: str, extra=()) -> dict:
+    """Blocking; run in a thread. Returns {"email", "name", "hd"} for an allowed account.
+    extra: emails added on the Access page."""
     try:
         status, payload = _post_token(settings, code, redirect_uri)
     except ConnectionError as e:
@@ -70,17 +72,20 @@ def finish(settings: Settings, code: str, redirect_uri: str, nonce: str) -> dict
     email = str(claims.get("email", "")).lower()
     if not email or claims.get("email_verified") not in (True, "true"):
         raise LoginError("Your Google account's email address isn't verified.")
-    if not allowed(settings, email, claims.get("hd")):
+    if not allowed(settings, email, claims.get("hd"), extra):
         raise LoginError(f"{email} isn't allowed to see this board. Sign in with your work account, "
                          "or ask an admin to add you.")
-    return {"email": email, "name": claims.get("name") or email}
+    return {"email": email, "name": claims.get("name") or email, "hd": str(claims.get("hd") or "").lower()}
 
 
-def allowed(settings: Settings, email: str, hd: str | None) -> bool:
+def allowed(settings: Settings, email: str, hd: str | None, extra=()) -> bool:
     """Exact emails match as listed. @domain entries need a Google Workspace account in that
-    domain (the hd claim), so a personal Google account using a work address doesn't count."""
+    domain (the hd claim), so a personal Google account using a work address doesn't count.
+    extra: more exact emails (from the Access page)."""
     email = email.lower()
     hd = (hd or "").lower()
+    if email in {e.lower() for e in extra}:
+        return True
     for entry in settings.google_login_allowed:
         if entry.startswith("@"):
             if hd == entry[1:] and email.endswith(entry):

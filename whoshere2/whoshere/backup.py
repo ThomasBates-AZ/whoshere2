@@ -10,6 +10,7 @@ The export is a JSON file:
                      "devices": [{"mac": "90:83:3e:7d:d3:6b", "name": "Alexs-iPhone"}]}],
       "locations": [{"mac": "b7:c5:21:08:82:32", "name": "Sound Booth", "alias": "Sanctuary"}],
       "hidden_devices": ["3c:22:fb:10:20:30"],
+      "sign_in_allowed": [{"email": "volunteer.name@gmail.com", "note": "Sound tech", "admin": false}],
       "history":   [{"person_id": 1, "kind": "arrive", "at": 1794520674.4,
                      "location_mac": "b7:c5:21:08:82:32", "device_mac": "90:83:3e:7d:d3:6b",
                      "wifi": "Staff WiFi"}]
@@ -59,6 +60,8 @@ def export_data(db: Database, include_history: bool = False, tz=None) -> dict:
                       for r in db.all("SELECT mac, name, alias FROM locations ORDER BY mac")],
         "hidden_devices": [r["mac"] for r in db.all(
             "SELECT mac FROM devices WHERE ignored = 1 AND person_id IS NULL ORDER BY mac")],
+        "sign_in_allowed": [{"email": r["email"], "note": r["note"] or "", "admin": bool(r["admin"])}
+                            for r in db.all("SELECT email, note, admin FROM login_allowed ORDER BY email")],
     }
     if include_history:
         data["history"] = [
@@ -76,6 +79,7 @@ class ImportResult:
     devices_assigned: int = 0
     locations_named: int = 0
     events_added: int = 0
+    sign_ins_added: int = 0
     problems: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -89,6 +93,8 @@ class ImportResult:
         parts.append(n(self.devices_assigned, "device", "devices") + " assigned")
         if self.locations_named:
             parts.append(n(self.locations_named, "location name", "location names"))
+        if self.sign_ins_added:
+            parts.append(n(self.sign_ins_added, "Google account", "Google accounts") + " allowed to sign in")
         if self.events_added:
             parts.append(n(self.events_added, "history entry", "history entries"))
         return "Imported: " + ", ".join(parts) + "."
@@ -209,6 +215,15 @@ def import_export(db: Database, data: dict, replace: bool = False) -> ImportResu
                 conn.execute("""INSERT INTO devices (mac, ignored) VALUES (?, 1)
                                 ON CONFLICT(mac) DO UPDATE SET ignored = 1 WHERE person_id IS NULL""",
                              (mac,))
+
+        for a in data.get("sign_in_allowed") or []:
+            email = str(a.get("email", "") if isinstance(a, dict) else "").strip().lower()
+            if "@" not in email:
+                continue
+            cur = conn.execute("INSERT OR IGNORE INTO login_allowed (email, note, admin, added_at, added_by) "
+                               "VALUES (?, ?, ?, ?, 'import')",
+                               (email, (a.get("note") or None), 1 if a.get("admin") else 0, now))
+            result.sign_ins_added += cur.rowcount
 
         for e in data.get("history") or []:
             pid = id_map.get(e.get("person_id"))

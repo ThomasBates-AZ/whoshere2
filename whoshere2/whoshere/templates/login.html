@@ -4,7 +4,7 @@
 {% if google_login %}
 <div class="card narrow">
   <h1>Sign in</h1>
-  <p>Sign in with your work Google account to see the board.</p>
+  <p>Sign in with your work Google account to see the board. If an admin added your personal Google account, use that one.</p>
   <a class="button" href="/auth/google?next={{ next | urlencode }}">Sign in with Google</a>
   {% if not password_form and admin_enabled %}<p class="note"><a href="/login?next={{ next | urlencode }}&amp;admin=1">Admin sign-in</a></p>{% endif %}
 </div>

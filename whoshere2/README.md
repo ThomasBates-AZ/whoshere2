@@ -139,11 +139,25 @@ Set `GOOGLE_LOGIN=true` and the board, History, Help and `/api/status` need a Go
 2. **APIs & Services → Credentials → Create credentials → OAuth client ID**. Type: **Web application**. Under **Authorized redirect URIs** add `https://whoshere.ironwoodchurch.org/auth/google/callback` (your `BOARD_URL` + `/auth/google/callback`).
 3. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, set `GOOGLE_LOGIN_ALLOWED`, and restart.
 
-`GOOGLE_LOGIN_ALLOWED` takes `@domains` and individual email addresses, comma-separated: `@ironwoodchurch.org, volunteer.name@gmail.com`. A `@domain` entry only accepts Google Workspace accounts in that domain. To let in someone outside it, list their address and switch the consent screen to **External** (in testing mode, add them as a test user).
+`GOOGLE_LOGIN_ALLOWED` takes `@domains` and individual email addresses, comma-separated: `@ironwoodchurch.org, volunteer.name@gmail.com`. A `@domain` entry only accepts Google Workspace accounts in that domain.
+
+### People without an ironwoodchurch.org account
+
+Add their Google account (a Gmail address, say) on the **Access** admin page, and choose **View** or **Admin**. Admins can open the admin pages with their Google sign-in instead of the admin password (`ADMIN_PASSWORD` must still be set). Removing someone signs them out the next time they open the board.
+
+For outside accounts to work, change the consent screen: **Google Auth Platform → Audience → User type: External**, then **Publish app** (In production). Who's Here only asks for `openid`, `email` and `profile`, so Google doesn't need to review it, though people may see a one-time "Google hasn't verified this app" notice. Your Workspace accounts are still limited by `GOOGLE_LOGIN_ALLOWED`, and everyone else by the Access list, so External doesn't open the board to anyone else.
+
+### Skip sign-in on the church network
+
+Set `LOCAL_NETWORKS` to your staff subnets, for example `192.168.92.0/22, 192.168.4.0/23, 192.168.6.0/24`. Anyone coming from those addresses sees the board, History, Help and `/api/status` with no sign-in (this works with `VIEW_PASSWORD` too). Admin pages still ask. Leave out guest Wi-Fi.
+
+- The app has to see each visitor's real address. If a reverse proxy sits in front, put its address in `FORWARDED_ALLOW_IPS`. If the proxy isn't listed, nobody counts as local, because every visitor would look like the proxy.
+- On campus, `whoshere.ironwoodchurch.org` should resolve to the server's LAN address (a local DNS entry on the UniFi gateway). If it resolves to the public address, the request can loop through the gateway and arrive from the gateway's address instead.
+- The **Access** and **Status** pages show your address as the server sees it and whether it counts.
 
 A sign-in lasts `GOOGLE_LOGIN_DAYS` (30) from when it happened, however often the board is opened in between; then the board asks again. Google sign-in needs the board's real `https` address, so set `BOARD_URL` and open the board there.
 
-Scripts that read `/api/status` (Home Assistant, an alarm panel) can't sign in with Google, so they stop working while this is on.
+Scripts that read `/api/status` (Home Assistant, an alarm panel) can't sign in with Google. They keep working only from an address in `LOCAL_NETWORKS`.
 
 ## Google Chat
 
@@ -260,6 +274,7 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | | OAuth client for Google sign-in |
 | `GOOGLE_LOGIN_ALLOWED` | `@ironwoodchurch.org` | Who can sign in: `@domains` and/or individual emails |
 | `GOOGLE_LOGIN_DAYS` | `30` | Days a Google sign-in lasts before the board asks again |
+| `LOCAL_NETWORKS` | | Subnets whose visitors see the board without signing in, e.g. `192.168.4.0/23` (see [Skip sign-in on the church network](#skip-sign-in-on-the-church-network)) |
 | `SITE_TITLE` | `Who's Here?` | |
 | `TZ` | `America/Phoenix` | |
 | `POLL_INTERVAL_SECONDS` | `60` | |

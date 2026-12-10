@@ -6,6 +6,7 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 import urllib.parse
@@ -57,7 +58,24 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     # ----- helpers
 
     def role(request: Request) -> str | None:
+        if request.session.get("google_email"):
+            google_signed_in(request)  # drops a sign-in that ran out or was taken off the list
         return request.session.get("role")
+
+    def extra_emails() -> list[str]:
+        return [r["email"] for r in db.all("SELECT email FROM login_allowed")]
+
+    def on_church_network(request: Request) -> bool:
+        """The visitor's address is inside LOCAL_NETWORKS. If a proxy sent X-Forwarded-For but
+        isn't in FORWARDED_ALLOW_IPS, the address we see is the proxy's, not the visitor's,
+        so it never counts (otherwise every visitor from the internet would look local)."""
+        ip = request.client.host if request.client else None
+        if not settings.local_networks or not ip:
+            return False
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd and ip not in [h.strip() for h in fwd.split(",")]:
+            return False
+        return settings.is_local_ip(ip)
 
     def csrf_token(request: Request) -> str:
         if "csrf" not in request.session:
@@ -69,6 +87,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
 
     def render(request: Request, name: str, **ctx) -> Response:
         ctx.update(role=role(request), csrf=csrf_token(request), google_name=request.session.get("google_name"),
+                   church_network=on_church_network(request),
                    flashes=request.session.pop("flash", []),
                    admin_enabled=bool(settings.admin_password), path=request.url.path)
         return templates.TemplateResponse(request, name, ctx)
@@ -78,18 +97,34 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
 
     def google_signed_in(request: Request) -> bool:
         """A Google sign-in counts for GOOGLE_LOGIN_DAYS from when it happened, however
-        often the board is opened in between; after that, sign in again."""
-        at = request.session.get("google_at")
-        if request.session.get("google_email") and at and time.time() - at < settings.google_login_days * 86400:
+        often the board is opened in between; after that, sign in again. The account is
+        checked against the allow list on every visit, so taking someone off the Access page
+        signs them out right away. Admin rights from the Access page are re-checked too."""
+        sess = request.session
+        email, at = sess.get("google_email"), sess.get("google_at")
+        if not email:
+            return False
+        entry = db.one("SELECT admin FROM login_allowed WHERE email = ?", (email,))
+        still_ok = (settings.google_login and at and time.time() - at < settings.google_login_days * 86400
+                    and (entry is not None or glogin.allowed(settings, email, sess.get("google_hd"))))
+        if still_ok:
+            google_admin = bool(entry and entry["admin"]) and bool(settings.admin_password)
+            if google_admin and sess.get("role") != "admin":
+                sess.update(role="admin", admin_via="google")
+            elif not google_admin and sess.get("admin_via") == "google":
+                sess.update(role="viewer")
+                sess.pop("admin_via", None)
             return True
-        if request.session.get("google_email"):
-            for k in ("google_email", "google_name", "google_at"):
-                request.session.pop(k, None)
-            if request.session.get("role") == "viewer":
-                request.session.pop("role")
+        for k in ("google_email", "google_name", "google_at", "google_hd"):
+            sess.pop(k, None)
+        if sess.get("role") == "viewer" or sess.get("admin_via") == "google":
+            sess.pop("role", None)
+            sess.pop("admin_via", None)
         return False
 
     def can_view(request: Request) -> bool:
+        if on_church_network(request):
+            return True
         if settings.google_login:
             return google_signed_in(request) or role(request) == "admin"
         return not settings.view_password or role(request) in ("viewer", "admin")
@@ -290,7 +325,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             pw = str(form.get("password", ""))
             await asyncio.sleep(0.5)  # slow down guessing
             if settings.admin_password and hmac.compare_digest(pw, settings.admin_password):
-                request.session["role"] = "admin"
+                request.session.update(role="admin", admin_via="password")
                 return back(nxt)
             if (settings.view_password and not settings.google_login
                     and hmac.compare_digest(pw, settings.view_password)):
@@ -328,7 +363,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                 return back(settings.board_url + "/auth/google?" + urllib.parse.urlencode({"next": nxt}))
         state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
         request.session["google_flow"] = {"state": state, "nonce": nonce, "next": nxt, "at": time.time()}
-        return back(glogin.auth_url(settings, google_redirect_uri(request), state, nonce))
+        return back(glogin.auth_url(settings, google_redirect_uri(request), state, nonce,
+                                    extra=bool(extra_emails())))
 
     async def google_callback(request: Request):
         flow = request.session.pop("google_flow", None)
@@ -344,14 +380,16 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
             return back(f"/login?next={flow['next']}")
         try:
             who = await asyncio.to_thread(glogin.finish, settings, qp["code"],
-                                          google_redirect_uri(request), flow["nonce"])
+                                          google_redirect_uri(request), flow["nonce"], extra_emails())
         except glogin.LoginError as e:
             log.info("Google sign-in refused: %s", e)
             flash(request, str(e), "error")
             return back(f"/login?next={flow['next']}")
-        request.session.update(google_email=who["email"], google_name=who["name"], google_at=time.time())
-        if role(request) != "admin":
+        request.session.update(google_email=who["email"], google_name=who["name"], google_at=time.time(),
+                               google_hd=who["hd"])
+        if request.session.get("role") != "admin":
             request.session["role"] = "viewer"
+        google_signed_in(request)  # gives admin rights if the Access page says so
         log.info("Google sign-in: %s", who["email"])
         return back(flow["next"])
 
@@ -635,6 +673,51 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                FROM locations l ORDER BY (l.kind = 'ap') DESC, COALESCE(l.alias, l.name) COLLATE NOCASE""")
         return render(request, "locations.html", locations=rows)
 
+    # ----- admin: access (who can sign in with Google, and the church network)
+
+    EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+    async def access_page(request: Request):
+        if (r := admin_guard(request)):
+            return r
+        if request.method == "POST":
+            form = await checked_form(request)
+            if form is None:
+                flash(request, "Your session expired; please try again.", "error")
+                return back("/admin/access")
+            action = form.get("action")
+            email = str(form.get("email", "")).strip().lower()
+            if action == "add":
+                note = " ".join(str(form.get("note", "")).split())[:80] or None
+                admin = 1 if form.get("admin") else 0
+                if not EMAIL_RE.match(email):
+                    flash(request, "Enter a full email address, like volunteer.name@gmail.com.", "error")
+                elif db.one("SELECT 1 FROM login_allowed WHERE email = ?", (email,)):
+                    flash(request, f"{email} is already on the list.", "error")
+                else:
+                    db.run("INSERT INTO login_allowed (email, note, admin, added_at, added_by) "
+                           "VALUES (?, ?, ?, ?, ?)",
+                           (email, note, admin, time.time(), request.session.get("google_email") or "admin password"))
+                    log.info("Access: added %s%s", email, " (admin)" if admin else "")
+                    flash(request, f"{email} can now sign in with Google" + (" as an admin." if admin else "."))
+            elif action == "admin":
+                db.run("UPDATE login_allowed SET admin = 1 - admin WHERE email = ?", (email,))
+                row = db.one("SELECT admin FROM login_allowed WHERE email = ?", (email,))
+                if row:
+                    flash(request, f"{email} is now {'an admin' if row['admin'] else 'view only'}.")
+            elif action == "remove":
+                if db.run("DELETE FROM login_allowed WHERE email = ?", (email,)):
+                    log.info("Access: removed %s", email)
+                    flash(request, f"Removed {email}. They're signed out the next time they open the board.")
+            return back("/admin/access")
+        entries = db.all("SELECT * FROM login_allowed ORDER BY email")
+        ip = request.client.host if request.client else ""
+        return render(request, "access.html", entries=entries, s=settings, visitor_ip=ip,
+                      domains=[a for a in settings.google_login_allowed if a.startswith("@")],
+                      visitor_local=on_church_network(request),
+                      proxy_untrusted=bool(request.headers.get("x-forwarded-for")) and
+                      ip not in [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",")])
+
     # ----- admin: status
 
     async def status_page(request: Request):
@@ -657,7 +740,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                       (SELECT COUNT(*) FROM devices) AS known,
                       (SELECT COUNT(*) FROM locations) AS locations,
                       (SELECT COUNT(*) FROM events) AS events""")
-        return render(request, "status.html", visitor_ip=(request.client.host if request.client else ""), visitor_masked=masked_by_docker(request.client.host if request.client else ""), ssid_ok=poller.ssid_ok, ssid_note=poller.ssid_note, st=st, counts=counts, s=settings,
+        return render(request, "status.html", visitor_ip=(request.client.host if request.client else ""), visitor_masked=masked_by_docker(request.client.host if request.client else ""), visitor_local=on_church_network(request), ssid_ok=poller.ssid_ok, ssid_note=poller.ssid_note, st=st, counts=counts, s=settings,
                       failing=bool(st["last_error"]) and (st["last_attempt"] or 0) > (st["last_success"] or 0))
 
     async def admin_root(request: Request):
@@ -849,6 +932,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Route("/admin/devices", devices_page, methods=["GET", "POST"]),
         Route("/admin/locations", locations_page, methods=["GET", "POST"]),
         Route("/admin/status", status_page, methods=["GET", "POST"]),
+        Route("/admin/access", access_page, methods=["GET", "POST"]),
         Route("/admin/backup", backup_page, methods=["GET", "POST"]),
         Route("/admin/export", export_download),
         Route("/revisions", revisions_page),
