@@ -38,6 +38,8 @@ from .unifi import UniFiError, find_client_by_ip, make_client
 
 log = logging.getLogger("whoshere.web")
 HERE = Path(__file__).parent
+# Date shown on /privacy. Change it whenever the policy's wording changes.
+PRIVACY_UPDATED = "December 10, 2026"
 
 
 # --------------------------------------------------------------------------- time formatting
@@ -893,6 +895,11 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         return templates.TemplateResponse(request, "sheet.html", {
             **help_context(request), "sheet": sheet, "title": settings.title, "version": __version__})
 
+    async def privacy_page(request: Request):
+        """Always public: Google checks this page when the sign-in app is set to External."""
+        return render(request, "privacy.html", s=settings, updated=PRIVACY_UPDATED,
+                      chat_on=bool(settings.chat_subscription))
+
     async def revisions_page(request: Request):
         if not can_view(request):
             return to_login(request)
@@ -936,6 +943,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Route("/admin/backup", backup_page, methods=["GET", "POST"]),
         Route("/admin/export", export_download),
         Route("/revisions", revisions_page),
+        Route("/privacy", privacy_page),
         Route("/help", help_page),
         Route("/help/sheet/{sheet}", cheat_sheet),
         Route("/admin/chat", chat_page, methods=["GET", "POST"]),

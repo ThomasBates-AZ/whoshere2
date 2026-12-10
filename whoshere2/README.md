@@ -145,7 +145,7 @@ Set `GOOGLE_LOGIN=true` and the board, History, Help and `/api/status` need a Go
 
 Add their Google account (a Gmail address, say) on the **Access** admin page, and choose **View** or **Admin**. Admins can open the admin pages with their Google sign-in instead of the admin password (`ADMIN_PASSWORD` must still be set). Removing someone signs them out the next time they open the board.
 
-For outside accounts to work, change the consent screen: **Google Auth Platform → Audience → User type: External**, then **Publish app** (In production). Who's Here only asks for `openid`, `email` and `profile`, so Google doesn't need to review it, though people may see a one-time "Google hasn't verified this app" notice. Your Workspace accounts are still limited by `GOOGLE_LOGIN_ALLOWED`, and everyone else by the Access list, so External doesn't open the board to anyone else.
+For outside accounts to work, change the consent screen: **Google Auth Platform → Audience → User type: External**, then **Publish app** (In production). Google also wants a privacy policy for an External app: under **Google Auth Platform → Branding**, set **Application privacy policy link** to `https://whoshere.ironwoodchurch.org/privacy` (your `BOARD_URL` + `/privacy`), **Application home page** to the board's address, and add `ironwoodchurch.org` under **Authorized domains**. The privacy page is always public so Google can read it; set `PRIVACY_CONTACT` so it lists an email for questions. Who's Here only asks for `openid`, `email` and `profile`, so Google doesn't need to review it, though people may see a one-time "Google hasn't verified this app" notice. Your Workspace accounts are still limited by `GOOGLE_LOGIN_ALLOWED`, and everyone else by the Access list, so External doesn't open the board to anyone else.
 
 ### Skip sign-in on the church network
 
@@ -276,6 +276,8 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 | `GOOGLE_LOGIN_DAYS` | `30` | Days a Google sign-in lasts before the board asks again |
 | `LOCAL_NETWORKS` | | Subnets whose visitors see the board without signing in, e.g. `192.168.4.0/23` (see [Skip sign-in on the church network](#skip-sign-in-on-the-church-network)) |
 | `SITE_TITLE` | `Who's Here?` | |
+| `ORG_NAME` | `Ironwood Church` | Who runs the board, named on the privacy policy (`/privacy`) |
+| `PRIVACY_CONTACT` | | Email shown on `/privacy` for privacy questions |
 | `TZ` | `America/Phoenix` | |
 | `POLL_INTERVAL_SECONDS` | `60` | |
 | `DEPARTURE_GRACE_MINUTES` | `10` | |
