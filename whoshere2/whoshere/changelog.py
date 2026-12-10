@@ -7,6 +7,17 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.12.0",
+        "date": "2026-12-10",
+        "changes": [
+            "New setting LOCAL_NETWORKS: anyone on those subnets (the church network) sees the board, History and Help without signing in. Admin pages still need a sign-in",
+            "A visitor only counts as on the church network if any reverse proxy in front is listed in FORWARDED_ALLOW_IPS, so people on the internet can't look local",
+            "New Access admin page: add Google accounts outside ironwoodchurch.org (like a Gmail address) that can sign in, each view only or admin",
+            "Removing someone on the Access page signs them out the next time they open the board; changing view only/admin takes effect right away",
+            "Status shows whether your address counts as the church network, and backups include the Access list",
+        ],
+    },
+    {
         "version": "3.11.0",
         "date": "2026-12-07",
         "changes": [

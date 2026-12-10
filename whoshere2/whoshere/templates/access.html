@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Access · {{ title }}{% endblock %}
+{% block content %}
+<h1>Access</h1>
+
+<h2>Google accounts outside the domain</h2>
+{% if not s.google_login %}
+  <div class="flash warn">Google sign-in is off (<code>GOOGLE_LOGIN=false</code>), so this list isn't used yet.</div>
+{% endif %}
+<p class="muted">People listed here can sign in with their own Google account, like a Gmail address. Removing someone signs them out the next time they open the board. Admins can open these admin pages without the admin password. For accounts outside {{ domains | join(', ') or 'your domain' }}, the Google consent screen's Audience must be <strong>External</strong> (README, "Sign in with Google").</p>
+
+<form method="post" class="inline card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="add">
+  <input name="email" type="email" placeholder="volunteer.name@gmail.com" required maxlength="120" autocomplete="off">
+  <input name="note" placeholder="Who is this? (optional)" maxlength="80">
+  <label class="check"><input type="checkbox" name="admin" value="1"> Admin</label>
+  <button>Add</button>
+</form>
+
+<table class="list">
+  <thead><tr><th>Email</th><th>Note</th><th>Can</th><th></th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+    <tr>
+      <td class="name mono">{{ e.email }}</td>
+      <td class="muted">{{ e.note or '' }}</td>
+      <td>{{ 'Admin' if e.admin else 'View' }}</td>
+      <td class="right">
+        <form method="post" class="inline-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="email" value="{{ e.email }}">
+          <button name="action" value="admin" class="link">{{ 'Make view only' if e.admin else 'Make admin' }}</button> ·
+          <button name="action" value="remove" class="link danger">Remove</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4" class="empty">Nobody added yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if s.google_login_allowed %}
+  <p class="muted">Also allowed by the <code>GOOGLE_LOGIN_ALLOWED</code> setting: <span class="mono">{{ s.google_login_allowed | join(', ') }}</span></p>
+{% endif %}
+
+<h2>Church network</h2>
+<p class="muted">Anyone on these networks sees the board, History and Help without signing in. Admin pages still need a sign-in. Set with <code>LOCAL_NETWORKS</code>; leave out guest Wi-Fi.</p>
+<table class="list kv">
+  <tr><th>Networks</th><td class="mono">{{ s.local_networks | join(', ') if s.local_networks else 'Not set' }}</td></tr>
+  <tr><th>Your address, as this server sees it</th><td class="mono">{{ visitor_ip or 'unknown' }}</td></tr>
+  <tr><th>Counts as the church network</th><td>{% if visitor_local %}Yes{% else %}No{% endif %}</td></tr>
+</table>
+{% if proxy_untrusted %}
+  <div class="flash error">A reverse proxy sent this request, but its address (<span class="mono">{{ visitor_ip }}</span>) isn't in <code>FORWARDED_ALLOW_IPS</code>. Nobody counts as the church network until it is, because every visitor would look like the proxy.</div>
+{% endif %}
+{% endblock %}

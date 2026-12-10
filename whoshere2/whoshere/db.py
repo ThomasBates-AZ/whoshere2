@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Columns added after the first release: (table, column, type). Added to existing databases on start.
 ADDED_COLUMNS = [
@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS person_teams (
     PRIMARY KEY (person_id, team_id)
 );
 CREATE INDEX IF NOT EXISTS person_teams_team ON person_teams(team_id);
+
+-- Google accounts allowed to sign in, added on the Access admin page (on top of GOOGLE_LOGIN_ALLOWED).
+CREATE TABLE IF NOT EXISTS login_allowed (
+    email    TEXT PRIMARY KEY,
+    note     TEXT,
+    admin    INTEGER NOT NULL DEFAULT 0,
+    added_at REAL NOT NULL,
+    added_by TEXT
+);
 
 CREATE TABLE IF NOT EXISTS poll_status (
     id           INTEGER PRIMARY KEY CHECK (id = 1),

@@ -28,6 +28,7 @@
     {% else %}<span class="warn-text">Not available</span><div class="note">{{ ssid_note }}</div>{% endif %}
   </td></tr>
   <tr><th>Your address, as this server sees it</th><td class="mono">{{ visitor_ip or 'unknown' }}{% if visitor_masked %} <span class="warn-text">(Docker's internal address)</span>{% endif %}</td></tr>
+  <tr><th>Counts as the church network</th><td>{% if not s.local_networks %}<span class="muted">LOCAL_NETWORKS isn't set</span>{% elif visitor_local %}Yes, no sign-in needed from here{% else %}No{% endif %} · <a href="/admin/access">Access</a></td></tr>
   <tr><th>Sign-in method</th><td>{{ {'api_key':'API key','password':'Username & password','none':'Not configured'}[s.auth_mode] }}</td></tr>
   <tr><th>Site</th><td>{{ s.unifi_site }}</td></tr>
   <tr><th>Checks UniFi every</th><td>{{ s.poll_interval }} seconds</td></tr>

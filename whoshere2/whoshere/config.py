@@ -1,6 +1,7 @@
 """Settings, read from environment variables (see .env.example)."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import secrets
@@ -67,6 +68,9 @@ class Settings:
     google_login_allowed: tuple[str, ...]  # emails and @domains
     google_login_days: int                 # sign in again after this many days
 
+    # Church network (LOCAL_NETWORKS): visitors from these subnets see the board without signing in
+    local_networks: tuple  # ipaddress.IPv4Network / IPv6Network
+
     # Web
     title: str
     admin_password: str
@@ -78,6 +82,16 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "whoshere.db"
+
+    def is_local_ip(self, ip: str | None) -> bool:
+        """True if ip is inside one of LOCAL_NETWORKS."""
+        if not ip or not self.local_networks:
+            return False
+        try:
+            addr = ipaddress.ip_address(ip.strip().removeprefix("::ffff:"))
+        except ValueError:
+            return False
+        return any(addr in net for net in self.local_networks if net.version == addr.version)
 
     def is_watched_wifi(self, ssid: str | None) -> bool:
         """True if ssid is one of WIFI_NETWORKS (case-insensitive), or no list is set."""
@@ -131,6 +145,7 @@ class Settings:
             chat_avatar_url=_str("CHAT_AVATAR_URL"),
             wifi_networks=wifi_networks,
             **_google_login(),
+            local_networks=_networks("LOCAL_NETWORKS"),
             title=_str("SITE_TITLE", "Who's Here?") or "Who's Here?",
             admin_password=os.environ.get("ADMIN_PASSWORD", ""),
             view_password=os.environ.get("VIEW_PASSWORD", ""),
@@ -158,6 +173,20 @@ def _google_login() -> dict:
             raise SystemExit("GOOGLE_LOGIN=true needs GOOGLE_LOGIN_ALLOWED, e.g. @ironwoodchurch.org, "
                              "so only your staff can sign in")
     return cfg
+
+
+def _networks(name: str) -> tuple:
+    """Comma-separated subnets like 192.168.4.0/23; a bare address counts as a /32."""
+    nets = []
+    for raw in _str(name).split(","):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(raw, strict=False))
+        except ValueError:
+            raise SystemExit(f"{name}: {raw!r} isn't a subnet; use the form 192.168.4.0/23")
+    return tuple(dict.fromkeys(nets))
 
 
 def _chat_subscription() -> str:

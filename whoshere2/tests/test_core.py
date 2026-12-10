@@ -1187,3 +1187,169 @@ def test_google_redirect_uri_is_https(tmp_path, monkeypatch):
     assert run("http://whoshere.example.org", "whoshere.example.org") == \
         "https://whoshere.example.org/auth/google/callback"
     assert run("", "localhost:8080") == "http://localhost:8080/auth/google/callback"
+
+
+def _serve_app(app, **config):
+    import threading
+    import uvicorn
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", **config))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    while not server.started:
+        time.sleep(0.05)
+    return server, t, f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+
+
+def _browser(base):
+    """A cookie-keeping client that doesn't follow redirects. get/post return (status, Location or body)."""
+    import http.cookiejar, urllib.error, urllib.parse, urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **kw):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect)
+
+    def call(path, data=None, headers=None):
+        req = urllib.request.Request(base + path, data=urllib.parse.urlencode(data).encode() if data else None,
+                                     headers=headers or {})
+        try:
+            r = opener.open(req)
+            return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Location") or e.read().decode()
+    return call
+
+
+def _csrf(page):
+    import re
+    return re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+
+
+def test_local_networks_setting(monkeypatch, tmp_path):
+    from whoshere.config import Settings
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("LOCAL_NETWORKS", "192.168.92.0/22, 192.168.4.0/23,192.168.6.0/24")
+    s = Settings.from_env()
+    assert [str(n) for n in s.local_networks] == ["192.168.92.0/22", "192.168.4.0/23", "192.168.6.0/24"]
+    for ip in ("192.168.92.1", "192.168.95.254", "192.168.5.10", "192.168.6.200", "::ffff:192.168.4.9"):
+        assert s.is_local_ip(ip), ip
+    for ip in ("192.168.96.1", "192.168.7.1", "66.210.247.65", "::1", "", None, "nonsense"):
+        assert not s.is_local_ip(ip), ip
+    monkeypatch.setenv("LOCAL_NETWORKS", "192.168.4.0/33")
+    with pytest.raises(SystemExit, match="LOCAL_NETWORKS"):
+        Settings.from_env()
+    monkeypatch.delenv("LOCAL_NETWORKS")
+    assert not Settings.from_env().local_networks
+
+
+def test_church_network_skips_sign_in(tmp_path, monkeypatch):
+    from whoshere.config import Settings
+    from whoshere.web import create_app
+    for k, v in {"DATA_DIR": str(tmp_path), "ADMIN_PASSWORD": "admin", "GOOGLE_LOGIN": "true",
+                 "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "s", "BOARD_URL": "",
+                 "GOOGLE_LOGIN_ALLOWED": "@example.org", "LOCAL_NETWORKS": "192.168.4.0/23"}.items():
+        monkeypatch.setenv(k, v)
+
+    # A trusted proxy (127.0.0.1, uvicorn's default) passes on the visitor's address
+    server, t, base = _serve_app(create_app(Settings.from_env(), start_poller=False))
+    try:
+        get = _browser(base)
+        assert get("/")[0] == 303  # 127.0.0.1 itself isn't a church network
+        on_campus = {"X-Forwarded-For": "192.168.5.10"}
+        status, page = get("/", headers=on_campus)
+        assert status == 200 and "Church network" in page
+        assert get("/history", headers=on_campus)[0] == 200
+        assert get("/api/status", headers=on_campus)[0] == 200
+        assert get("/admin/people", headers=on_campus)[0] == 303  # admin still signs in
+        assert get("/", headers={"X-Forwarded-For": "8.8.8.8"})[0] == 303
+        assert get("/", headers={"X-Forwarded-For": "192.168.6.1"})[0] == 303
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+    # A proxy that isn't trusted: its header is ignored, and its own address must not count either
+    monkeypatch.setenv("LOCAL_NETWORKS", "127.0.0.0/8")
+    server, t, base = _serve_app(create_app(Settings.from_env(), start_poller=False),
+                                 forwarded_allow_ips="10.9.9.9")
+    try:
+        get = _browser(base)
+        assert get("/")[0] == 200  # a direct visit from inside the network
+        assert get("/", headers={"X-Forwarded-For": "8.8.8.8"})[0] == 303
+        status, page = get("/login?next=/admin/access")
+        status, page = get("/login?next=/admin/access", {"csrf": _csrf(page), "password": "admin"})
+        status, page = get("/admin/access", headers={"X-Forwarded-For": "8.8.8.8"})
+        assert status == 200 and "isn't in <code>FORWARDED_ALLOW_IPS</code>" in page
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_access_page_allows_outside_google_accounts(tmp_path, monkeypatch):
+    import urllib.parse
+    import jwt as pyjwt
+    from whoshere import glogin
+    from whoshere.backup import export_data, import_export
+    from whoshere.config import Settings
+    from whoshere.db import Database
+    from whoshere.web import create_app
+
+    for k, v in {"DATA_DIR": str(tmp_path), "ADMIN_PASSWORD": "admin", "GOOGLE_LOGIN": "true",
+                 "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "s", "BOARD_URL": "",
+                 "GOOGLE_LOGIN_ALLOWED": "@example.org"}.items():
+        monkeypatch.setenv(k, v)
+    claims = {}
+    monkeypatch.setattr(glogin, "_post_token",
+                        lambda s, code, uri: (200, {"id_token": pyjwt.encode(claims, "x" * 32, algorithm="HS256")}))
+    settings = Settings.from_env()
+    app = create_app(settings, start_poller=False)
+    server, t, base = _serve_app(app)
+
+    def sign_in(get, **c):
+        status, google = get("/auth/google?next=/")
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(google).query)
+        claims.clear()
+        claims.update({"iss": "accounts.google.com", "aud": "cid", "exp": time.time() + 3600,
+                       "nonce": q["nonce"][0], "email_verified": True, **c})
+        return q, get(f"/auth/google/callback?state={q['state'][0]}&code=c")
+
+    try:
+        admin, guest = _browser(base), _browser(base)
+        q, result = sign_in(guest, email="helper@gmail.com", name="Helper")
+        assert q.get("hd") == ["example.org"] and result == (303, "/login?next=/")
+
+        status, page = admin("/login?next=/admin/access")
+        admin("/login?next=/admin/access", {"csrf": _csrf(page), "password": "admin"})
+        status, page = admin("/admin/access")
+        assert status == 200 and "Nobody added yet" in page
+        csrf = _csrf(page)
+        assert admin("/admin/access", {"csrf": csrf, "action": "add", "email": "not-an-email"})[0] == 303
+        admin("/admin/access", {"csrf": csrf, "action": "add", "email": " Helper@Gmail.com ", "note": "Sound tech"})
+        status, page = admin("/admin/access")
+        assert "helper@gmail.com" in page and "Sound tech" in page and "not-an-email" not in page
+
+        # Now the guest can sign in; Google's picker is no longer limited to the domain
+        q, result = sign_in(guest, email="helper@gmail.com", name="Helper")
+        assert "hd" not in q and result == (303, "/")
+        assert guest("/")[0] == 200 and guest("/admin/people")[0] == 303
+
+        # Made an admin: takes effect on the next page, no new sign-in
+        admin("/admin/access", {"csrf": csrf, "action": "admin", "email": "helper@gmail.com"})
+        assert guest("/admin/people")[0] == 200
+        admin("/admin/access", {"csrf": csrf, "action": "admin", "email": "helper@gmail.com"})
+        assert guest("/admin/people")[0] == 303 and guest("/")[0] == 200
+
+        # Backups carry the list
+        data = export_data(app.state.db)
+        assert data["sign_in_allowed"] == [{"email": "helper@gmail.com", "note": "Sound tech", "admin": False}]
+        other = Database(tmp_path / "other.db")
+        assert import_export(other, data).sign_ins_added == 1
+
+        # Removed: signed out on the next visit
+        admin("/admin/access", {"csrf": csrf, "action": "remove", "email": "helper@gmail.com"})
+        assert guest("/")[0] == 303
+        assert guest("/")[0] == 303  # stays out
+        assert admin("/admin/people")[0] == 200  # the password admin is unaffected
+    finally:
+        server.should_exit = True
+        t.join(5)

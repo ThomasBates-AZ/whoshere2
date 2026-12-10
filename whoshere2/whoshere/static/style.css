@@ -236,3 +236,6 @@ table.teams-list td:nth-child(3) { width: 9rem !important; }
   .teams { flex-wrap: nowrap; overflow-x: auto; margin: 0 -.65rem .6rem; padding: 0 .65rem .2rem; scrollbar-width: none; }
   .teams::-webkit-scrollbar { display: none; }
 }
+form.inline-form { display: inline; }
+button.link.danger { color: var(--red); }
+label.check { display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; }
