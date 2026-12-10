@@ -1353,3 +1353,36 @@ def test_access_page_allows_outside_google_accounts(tmp_path, monkeypatch):
     finally:
         server.should_exit = True
         t.join(5)
+
+
+def test_privacy_page_is_public(tmp_path, monkeypatch):
+    """Google needs /privacy readable without signing in, even when GOOGLE_LOGIN is on."""
+    import threading, urllib.request
+    import uvicorn
+    from whoshere.config import Settings
+    from whoshere.web import create_app
+    for k, v in {"DATA_DIR": str(tmp_path), "ADMIN_PASSWORD": "admin", "GOOGLE_LOGIN": "true",
+                 "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "s", "GOOGLE_LOGIN_ALLOWED": "@example.org",
+                 "HISTORY_DAYS": "90", "DEVICE_RETENTION_DAYS": "14", "GOOGLE_LOGIN_DAYS": "30",
+                 "ORG_NAME": "Example Church", "PRIVACY_CONTACT": "privacy@example.org"}.items():
+        monkeypatch.setenv(k, v)
+    app = create_app(Settings.from_env(), start_poller=False)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    try:
+        resp = urllib.request.urlopen(base + "/privacy")
+        assert resp.geturl().endswith("/privacy")  # not sent to /login
+        page = resp.read().decode()
+        assert "<h1>Privacy policy</h1>" in page and "Example Church" in page
+        assert "90 days" in page and "14 days" in page and "lasts 30 days" in page
+        assert "mailto:privacy@example.org" in page and "Limited Use" in page
+        assert "Google Chat" not in page  # Chat isn't set up here
+        login = urllib.request.urlopen(base + "/login").read().decode()
+        assert 'href="/privacy"' in login
+        # the board itself still needs a sign-in
+        assert urllib.request.urlopen(base + "/").geturl().split("?")[0].endswith("/login")
+    finally:
+        server.should_exit = True

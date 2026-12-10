@@ -73,6 +73,8 @@ class Settings:
 
     # Web
     title: str
+    org_name: str          # who runs the board, named in the privacy policy
+    privacy_contact: str   # email for privacy questions, shown on /privacy
     admin_password: str
     view_password: str
     secret_key: str
@@ -147,6 +149,8 @@ class Settings:
             **_google_login(),
             local_networks=_networks("LOCAL_NETWORKS"),
             title=_str("SITE_TITLE", "Who's Here?") or "Who's Here?",
+            org_name=_str("ORG_NAME", "Ironwood Church") or "Ironwood Church",
+            privacy_contact=_str("PRIVACY_CONTACT"),
             admin_password=os.environ.get("ADMIN_PASSWORD", ""),
             view_password=os.environ.get("VIEW_PASSWORD", ""),
             secret_key=_str("SECRET_KEY") or _load_or_create_secret(data_dir),

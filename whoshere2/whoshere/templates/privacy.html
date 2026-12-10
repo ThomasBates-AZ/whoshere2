@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Privacy policy · {{ title }}{% endblock %}
+{% block content %}
+<h1>Privacy policy</h1>
+<p class="muted">Last updated {{ updated }}</p>
+<p class="lead">{{ title }} is a staff in/out board run by {{ s.org_name }} for its own staff and volunteers. It shows who is on campus by noticing staff phones on the church Wi-Fi. This page explains what it collects, why, who can see it, and how long it is kept.</p>
+
+<section class="card">
+  <h2>What we collect</h2>
+  <ul>
+    <li><strong>Staff list.</strong> Your name, the teams you are on, and the Wi-Fi address (MAC address) and device name of the phone or other device you or an administrator added for you.</li>
+    <li><strong>Presence on campus.</strong> When your device joins or leaves the church Wi-Fi: arrival and departure times, when it was last seen, which Wi-Fi access point it is connected to (for example "Front Office"){% if s.show_wifi_network %}, and which Wi-Fi network{% endif %}. This comes from the church's own UniFi network equipment.</li>
+    <li><strong>Google sign-in.</strong> If you sign in with Google, we receive your name, your email address, and, for Google Workspace accounts, your organization's domain. Google also sends your profile picture address; we don't use or keep it.</li>
+    <li><strong>Access list.</strong> If an administrator lets a Google account outside {{ s.org_name }} sign in, we keep that email address, an optional note, whether it has view or admin rights, and who added it.</li>
+    {% if chat_on %}<li><strong>Google Chat.</strong> When you message the Who's Here app in Google Chat, we receive your name, your email address and what you typed, so we can answer. Your question is written to the server log.</li>{% endif %}
+    <li><strong>Technical details.</strong> Your IP address, used to tell whether you're on the church network and, on "Add my phone", to find your phone on the Wi-Fi. Sign-ins and phone sign-ups are written to the server log.</li>
+  </ul>
+  <p>We don't collect location from your phone's GPS, and nothing is installed on your phone. Devices that aren't added to the staff list (guests, for example) are only kept as an address and device name, so an administrator can assign them.</p>
+</section>
+
+<section class="card">
+  <h2>How we use it</h2>
+  <ul>
+    <li>To show who is here now, and where on campus, so staff can find each other and know when the building is empty before arming the alarm.</li>
+    <li>To keep a history of arrivals and departures.</li>
+    <li>To let only staff and approved people see the board, and only administrators change it.</li>
+    {% if chat_on %}<li>To answer questions sent to the Who's Here app in Google Chat.</li>{% endif %}
+  </ul>
+  <p>We don't use any of it for advertising, profiling, or anything outside running the board.</p>
+</section>
+
+<section class="card">
+  <h2>Google user data</h2>
+  <p>Sign in with Google asks only for the basic <code>openid</code>, <code>email</code> and <code>profile</code> permissions. We use the name and email address from Google only to confirm who you are, check that you're allowed to see the board, and show "Signed in as" on the page. They are kept in your browser's sign-in cookie, not in our database (except for accounts on the Access list, where an administrator entered the email address).</p>
+  <p>We don't sell Google user data, share it with anyone, use it for advertising, or use it to train AI or machine-learning models. Who's Here's use and transfer of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+  <p>You can remove Who's Here's access to your Google account at any time at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
+</section>
+
+<section class="card">
+  <h2>Who can see it</h2>
+  <ul>
+    <li>The board and History (names, here or not, location on campus, arrival and last-seen times) can be seen by signed-in staff and approved accounts, and by anyone on the church's staff network.</li>
+    <li>Administrators can also see device addresses and names, the Access list and the server status.</li>
+    {% if chat_on %}<li>People who can use the Who's Here app in Google Chat can ask who is here and see recent arrivals and departures.</li>{% endif %}
+  </ul>
+  <p>We don't sell, rent or share this information with anyone outside {{ s.org_name }}. It's stored on the church's own server, not with an outside service. Google handles sign-in{% if chat_on %} and delivers Google Chat messages{% endif %} under its own <a href="https://policies.google.com/privacy">privacy policy</a>. We may disclose information if the law requires it.</p>
+</section>
+
+<section class="card">
+  <h2>How long we keep it</h2>
+  <ul>
+    <li>Arrival and departure history: {{ s.history_days }} days, then deleted automatically.</li>
+    <li>Devices not assigned to anyone: deleted {{ s.device_retention_days }} days after they were last seen.</li>
+    <li>Your name, teams and devices: until an administrator removes you, for example when you leave staff. Removing a person deletes their history right away; their devices become unassigned and are deleted like any other unassigned device.</li>
+    {% if s.google_login %}<li>Google sign-in: your sign-in cookie lasts {{ s.google_login_days }} days, then you sign in again. Signing out clears it right away.</li>{% endif %}
+    <li>Server logs: kept only as long as the server keeps them, and cleared when the app is updated or reinstalled.</li>
+    <li>Backups made by administrators keep a copy of the data as it was on that day.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Cookies</h2>
+  <p>Who's Here uses one cookie, to keep you signed in and protect forms. It isn't used for tracking, and there are no analytics, advertising or third-party cookies.</p>
+</section>
+
+<section class="card">
+  <h2>Security</h2>
+  <p>The board is served over HTTPS. Admin pages need an administrator sign-in, and the sign-in cookie is signed so it can't be changed. No system is perfectly secure, but we limit who can see the data and keep only what the board needs.</p>
+</section>
+
+<section class="card">
+  <h2>Your choices</h2>
+  <ul>
+    <li>Ask to see what is kept about you, to correct it, or to be removed from the board.</li>
+    <li>Ask for one of your devices to be removed. If Private Wi-Fi Address is turned on for the church Wi-Fi, the board can't recognize that phone.</li>
+    <li>Sign out at any time with <strong>Sign out</strong> at the top of the page.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Children</h2>
+  <p>Who's Here is for staff and adult volunteers. It isn't meant for children, and we don't knowingly collect information from children under 13.</p>
+</section>
+
+<section class="card">
+  <h2>Changes to this policy</h2>
+  <p>If what Who's Here collects or how it's used changes, we'll update this page and the date at the top.</p>
+</section>
+
+<section class="card">
+  <h2>Contact</h2>
+  <p>For questions about this policy or your information, {% if s.privacy_contact %}email <a href="mailto:{{ s.privacy_contact }}">{{ s.privacy_contact }}</a>{% else %}contact the {{ s.org_name }} office{% endif %}.</p>
+</section>
+{% endblock %}

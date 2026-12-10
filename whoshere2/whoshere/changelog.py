@@ -7,6 +7,16 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.13.0",
+        "date": "2026-12-10",
+        "changes": [
+            "New Privacy page at /privacy: what Who's Here collects, how it's used, who can see it and how long it's kept. Google asks for it when sign-in is open to accounts outside ironwoodchurch.org",
+            "The privacy page is always public, even with Google sign-in on, so Google can check it; it's linked from every page's footer and from the sign-in page",
+            "The page fills in the real settings: history kept (HISTORY_DAYS), unassigned devices kept (DEVICE_RETENTION_DAYS), sign-in length, and whether Google Chat is on",
+            "New settings ORG_NAME (who runs the board, default Ironwood Church) and PRIVACY_CONTACT (email shown for privacy questions)",
+        ],
+    },
+    {
         "version": "3.12.0",
         "date": "2026-12-10",
         "changes": [
