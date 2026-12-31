@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.file, encoding="utf-8-sig", errors="replace") as fh:
             text = fh.read()
         try:
-            result = import_text(Database(settings.db_path), text, replace=args.replace)
+            result = import_text(Database(settings.db_path), text, replace=args.replace, settings=settings)
         except ImportError_ as e:
             print(f"FAILED: {e}", file=sys.stderr)
             return 1

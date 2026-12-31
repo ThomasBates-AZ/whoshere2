@@ -31,6 +31,7 @@ from .importer import import_v1
 from .netcheck import masked_by_docker
 from .gchat import ChatBridge, ChatSetupError, check_key
 from . import chatbot, glogin
+from .appsettings import SECTION, SECTIONS, SPEC, LiveSettings, check
 from .timefmt import make_filters
 from .macutil import is_randomized, normalize_mac
 from .poller import Poller
@@ -42,20 +43,22 @@ HERE = Path(__file__).parent
 PRIVACY_UPDATED = "December 10, 2026"
 
 
-# --------------------------------------------------------------------------- time formatting
-
 # --------------------------------------------------------------------------- app
 
 def create_app(settings: Settings, db: Database | None = None, start_poller: bool = True) -> Starlette:
     db = db or Database(settings.db_path)
+    env_settings, settings = settings, LiveSettings(settings, db)  # plus what was changed in the browser
     poller = Poller(settings, db)
     chat = ChatBridge(settings, db)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.filters.update(make_filters(settings.timezone))
-    templates.env.globals.update(title=settings.title, version=__version__, changelog=CHANGELOG,
-                                 is_randomized=is_randomized, self_register=settings.self_register,
-                                 staff_wifi=settings.staff_wifi, show_wifi=settings.show_wifi_network,
-                                 wifi_networks=settings.wifi_networks, google_login=settings.google_login)
+    templates.env.globals.update(version=__version__, changelog=CHANGELOG, is_randomized=is_randomized)
+
+    def shared() -> dict:
+        """Settings every page can use, read fresh because they can change while the app runs."""
+        return dict(title=settings.title, self_register=settings.self_register, staff_wifi=settings.staff_wifi,
+                    show_wifi=settings.show_wifi_network, wifi_networks=settings.wifi_networks,
+                    google_login=settings.google_login)
 
     # ----- helpers
 
@@ -88,7 +91,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         request.session.setdefault("flash", []).append([kind, message])
 
     def render(request: Request, name: str, **ctx) -> Response:
-        ctx.update(role=role(request), csrf=csrf_token(request), google_name=request.session.get("google_name"),
+        ctx = {**shared(), **ctx}
+        ctx.update(role=role(request), can_settings=can_change_settings(request), csrf=csrf_token(request), google_name=request.session.get("google_name"),
                    church_network=on_church_network(request),
                    flashes=request.session.pop("flash", []),
                    admin_enabled=bool(settings.admin_password), path=request.url.path)
@@ -134,6 +138,10 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     def is_admin(request: Request) -> bool:
         return bool(settings.admin_password) and role(request) == "admin"
 
+    def can_change_settings(request: Request) -> bool:
+        """Settings need the admin password itself; admins by Google sign-in don't count."""
+        return is_admin(request) and request.session.get("admin_via") == "password"
+
     async def checked_form(request: Request):
         form = await request.form()
         if not hmac.compare_digest(str(form.get("csrf", "")), request.session.get("csrf", "")):
@@ -162,6 +170,9 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         if not can_view(request):
             return JSONResponse({"error": "login required"}, status_code=401)
         state = presence.board(db, settings.stale_after, team=team_param(request))
+        if not settings.show_wifi_network:  # the names may still be collected, for WIFI_NETWORKS
+            for p in state["people"]:
+                p["wifi"] = None
         return JSONResponse({
             "all_clear": state["verdict"] == "clear",
             "verdict": state["verdict"],
@@ -748,6 +759,77 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     async def admin_root(request: Request):
         return back("/admin/people")
 
+    # ----- admin: settings
+
+    def settings_view(request: Request, raw: dict | None = None, errors: dict | None = None, confirm=None,
+                      status: int = 200) -> Response:
+        """raw/errors: what was typed in a section that couldn't be saved yet, so nothing is lost."""
+        saved = {r["key"]: r["updated_at"] for r in db.all("SELECT key, updated_at FROM settings")}
+        fields = {env: dict(text=(raw or {}).get(env, settings.text(spec)), error=(errors or {}).get(env),
+                            changed_at=saved.get(env), base=settings.base_text(spec))
+                  for env, spec in SPEC.items()}
+        seen = [r["last_ssid"] for r in db.all(
+            "SELECT DISTINCT last_ssid FROM devices WHERE last_ssid IS NOT NULL ORDER BY last_ssid COLLATE NOCASE")]
+        response = render(request, "settings.html", sections=SECTIONS, fields=fields, confirm=confirm, seen=seen,
+                          saved=request.session.pop("settings_saved", None),
+                          chat_on=bool(settings.chat_subscription),
+                          visitor_ip=request.client.host if request.client else "")
+        response.status_code = status
+        return response
+
+    def history_loss(days: int) -> int:
+        """How many history entries keeping only this many days would delete."""
+        if days >= settings.history_days:
+            return 0
+        return db.one("SELECT COUNT(*) AS n FROM events WHERE at < ?", (time.time() - days * 86400,))["n"]
+
+    async def settings_page(request: Request):
+        if (r := admin_guard(request)):
+            return r
+        if not can_change_settings(request):
+            response = render(request, "settings_locked.html")
+            response.status_code = 403
+            return response
+        if request.method != "POST":
+            return settings_view(request)
+
+        form = await checked_form(request)
+        if form is None:
+            flash(request, "Your session expired; please try again.", "error")
+            return back("/admin/settings")
+        confirmed = form.get("confirm") == "1"
+
+        reset = SPEC.get(str(form.get("reset", "")))
+        if reset:
+            if reset.env == "HISTORY_DAYS" and not confirmed:
+                days = settings.value_after_reset(reset)
+                if lost := history_loss(days):
+                    return settings_view(request, confirm=dict(days=days, lost=lost, fields={"reset": reset.env}))
+            settings.reset(reset)
+            poller.settings_changed()
+            where = next(s.id for s in SECTIONS if reset in s.specs)
+            request.session["settings_saved"] = [where, f"{reset.label} is back to the server's value."]
+            return back(f"/admin/settings#{where}")
+
+        section = SECTION.get(str(form.get("section", "")))
+        if section is None:
+            return back("/admin/settings")
+        raw = {s.env: str(form.get(s.env, "")) for s in section.specs}
+        values, errors = check(settings, section, raw)
+        if errors:
+            return settings_view(request, raw=raw, errors=errors, status=422)
+        if section.id == "history" and not confirmed:
+            days = int(values["HISTORY_DAYS"])
+            if lost := history_loss(days):
+                return settings_view(request, raw=raw, confirm=dict(
+                    days=days, lost=lost, fields={"section": section.id, **values}))
+        changed = settings.save(values)
+        if changed:
+            poller.settings_changed()
+        request.session["settings_saved"] = [section.id, "Saved. It's in effect now." if changed else
+                                             "Nothing changed."]
+        return back(f"/admin/settings#{section.id}")
+
     # ----- admin: backup (export / import)
 
     async def backup_page(request: Request):
@@ -773,7 +855,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                 flash(request, 'To replace everything, type REPLACE in the box. Nothing was changed.', "error")
                 return back("/admin/backup")
             try:
-                result = import_text(db, text, replace=replace)
+                result = import_text(db, text, replace=replace,
+                                     settings=env_settings if can_change_settings(request) else None)
             except ImportError_ as e:
                 flash(request, f"Nothing imported: {e}", "error")
                 return back("/admin/backup")
@@ -782,7 +865,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
                 flash(request, p, "warn")
             if len(result.problems) > 20:
                 flash(request, f"...and {len(result.problems) - 20} more problems.", "warn")
-            poller.request_poll()
+            settings.reload()
+            poller.settings_changed()
             return back("/admin/people")
         counts = db.one(
             """SELECT (SELECT COUNT(*) FROM people) AS people,
@@ -893,7 +977,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         if sheet not in ("board", "chat"):
             return back("/help")
         return templates.TemplateResponse(request, "sheet.html", {
-            **help_context(request), "sheet": sheet, "title": settings.title, "version": __version__})
+            **shared(), **help_context(request), "sheet": sheet, "version": __version__})
 
     async def privacy_page(request: Request):
         """Always public: Google checks this page when the sign-in app is set to External."""
@@ -939,6 +1023,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Route("/admin/devices", devices_page, methods=["GET", "POST"]),
         Route("/admin/locations", locations_page, methods=["GET", "POST"]),
         Route("/admin/status", status_page, methods=["GET", "POST"]),
+        Route("/admin/settings", settings_page, methods=["GET", "POST"]),
         Route("/admin/access", access_page, methods=["GET", "POST"]),
         Route("/admin/backup", backup_page, methods=["GET", "POST"]),
         Route("/admin/export", export_download),
@@ -949,9 +1034,13 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         Route("/admin/chat", chat_page, methods=["GET", "POST"]),
         Mount("/static", StaticFiles(directory=str(HERE / "static")), name="static"),
     ]
-    middleware = [Middleware(SessionMiddleware, secret_key=settings.secret_key,
+
+    class LiveSessions(SessionMiddleware):
+        """Cookies last as long as the sign-in length, which can change while the app runs."""
+        max_age = property(lambda self: 86400 * max(30, settings.google_login_days + 1), lambda self, value: None)
+
+    middleware = [Middleware(LiveSessions, secret_key=settings.secret_key,
                              session_cookie="whoshere_session",
-                             max_age=60 * 60 * 24 * max(30, settings.google_login_days + 1),
                              same_site="lax")]
     app = Starlette(routes=routes, middleware=middleware, lifespan=lifespan)
     app.state.db = db

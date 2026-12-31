@@ -21,7 +21,7 @@
     <tr><th>Service account</th><td>{% if key_email %}<span class="mono">{{ key_email }}</span>{% elif key_error %}<span class="warn-text">{{ key_error }}</span>{% else %}<span class="muted">no key uploaded</span>{% endif %}</td></tr>
     <tr><th>Who can use it</th><td>{{ s.chat_allowed|join(', ') if s.chat_allowed else "Anyone the Chat app is shared with" }}</td></tr>
     <tr><th>Replies in shared spaces</th><td>{{ 'Only the person who asked sees them' if s.chat_private_replies else 'Everyone in the space sees them' }}</td></tr>
-    <tr><th>Board link in replies</th><td>{{ s.board_url or '— (set BOARD_URL to add one)' }}</td></tr>
+    <tr><th>Board link in replies</th><td>{% if s.board_url %}{{ s.board_url }}{% else %}None. Add one on <a href="/admin/settings#board">Settings</a>{% endif %}</td></tr>
     <tr><th>Replies sent since start</th><td>{{ chat.replies_sent }}</td></tr>
   </table>
 </section>

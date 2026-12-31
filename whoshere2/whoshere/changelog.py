@@ -7,6 +7,18 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.14.0",
+        "date": "2026-12-31",
+        "changes": [
+            "New Settings admin page: change the board's title and address, timing, staff Wi-Fi networks, Add my phone, sign-in rules, church network subnets, Google Chat, history and privacy details in the browser. Changes take effect when you save, with no redeploy",
+            "Only someone signed in with the admin password can open Settings; admins who signed in with Google can't",
+            "Existing environment variables still apply until a setting is changed in the browser. After that the browser's value wins, and Reset goes back to the server's value",
+            "Values are checked before they're saved, and shortening the history asks first because it deletes older entries",
+            "New switch in Settings to show or hide the Wi-Fi network name on the Board, History, Devices, /api/status and in Google Chat answers",
+            "Backups include the settings changed in the browser, except the registration code. Importing them needs the admin password sign-in",
+        ],
+    },
+    {
         "version": "3.13.0",
         "date": "2026-12-10",
         "changes": [

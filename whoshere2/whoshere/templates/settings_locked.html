@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ title }}{% endblock %}
+{% block content %}
+<div class="card narrow">
+  <h1>Settings</h1>
+  <p>Only someone signed in with the admin password can change settings. Your current sign-in doesn't allow it.</p>
+  <a class="button" href="/login?next=/admin/settings&amp;admin=1">Use the admin password</a>
+</div>
+{% endblock %}

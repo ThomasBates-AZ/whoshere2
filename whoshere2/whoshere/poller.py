@@ -29,9 +29,10 @@ class Poller:
     def poll_once(self) -> None:
         """Blocking; run in a worker thread."""
         try:
-            if self._client is None:
-                self._client = make_client(self.settings)
-            snap = self._client.snapshot()
+            client = self._client  # settings_changed() can clear it at any moment
+            if client is None:
+                client = self._client = make_client(self.settings)
+            snap = client.snapshot()
         except UniFiError as e:
             log.warning("Poll failed: %s", e)
             presence.record_failure(self.db, str(e))
@@ -58,6 +59,11 @@ class Poller:
 
     def request_poll(self) -> None:
         self._wake.set()
+
+    def settings_changed(self) -> None:
+        """Start over with the new settings now instead of after the old waiting time."""
+        self._client = None
+        self.request_poll()
 
     async def run(self) -> None:
         while True:

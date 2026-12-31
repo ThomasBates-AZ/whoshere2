@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Settings · {{ title }}{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="muted">Changes take effect when you save. UniFi details, passwords and the Google client stay in the server's environment variables.</p>
+
+<nav class="toc" aria-label="Sections">
+  {% for s in sections %}<a href="#{{ s.id }}">{{ s.title }}</a>{% endfor %}
+</nav>
+
+{# Reset buttons belong to this form, so pressing Enter in a field saves instead of resetting. #}
+<form method="post" id="reset-form"><input type="hidden" name="csrf" value="{{ csrf }}"></form>
+
+{% for s in sections %}
+<section class="card settings" id="{{ s.id }}">
+  <h2>{{ s.title }}</h2>
+  {% if saved and saved[0] == s.id %}<div class="flash ok" role="status">{{ saved[1] }}</div>{% endif %}
+{% if confirm and s.id == 'history' %}
+<form method="post" action="/admin/settings#history" class="card confirm">
+  <h3>Delete older history?</h3>
+  <p>Keeping {{ confirm.days }} day{{ '' if confirm.days == 1 else 's' }} permanently deletes {{ confirm.lost }} older history {{ 'entry' if confirm.lost == 1 else 'entries' }} within the hour. To keep a copy, download an export with history from <a href="/admin/backup">Backup</a> first.</p>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="confirm" value="1">
+  {% for name, value in confirm.fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  <button class="danger">Delete older history and save</button>
+  <a href="/admin/settings">Cancel</a>
+</form>
+{% endif %}
+  {% if s.id == 'chat' and not chat_on %}<p class="note">Google Chat isn't connected yet, so these aren't used.</p>{% endif %}
+  {% if s.id == 'signin' and not google_login %}<p class="note">Google sign-in is off (<code>GOOGLE_LOGIN=false</code>), so only the subnets are used, and only if the board has a view password.</p>{% endif %}
+  {% if s.warning %}<div class="flash warn">{{ s.warning }}</div>{% endif %}
+  <form method="post" action="/admin/settings#{{ s.id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="section" value="{{ s.id }}">
+    {% for f in s.specs %}{% set v = fields[f.env] %}
+    <div class="setting">
+      {% if f.kind == 'switch' %}
+      <label class="choice" for="{{ f.env }}"><input type="checkbox" id="{{ f.env }}" name="{{ f.env }}" value="true"{% if v.text == 'true' %} checked{% endif %} aria-describedby="{{ f.env }}-help"> <strong>{{ f.label }}</strong></label>
+      {% else %}
+      <label for="{{ f.env }}">{{ f.label }}</label>
+      {% if f.kind == 'number' %}
+      <span class="number"><input type="number" id="{{ f.env }}" name="{{ f.env }}" value="{{ v.text }}" min="{{ f.low }}" max="{{ f.high }}" required aria-describedby="{{ f.env }}-help"> {{ f.unit }}</span>
+      {% elif f.kind == 'list' %}
+      <textarea id="{{ f.env }}" name="{{ f.env }}" rows="2" spellcheck="false" autocapitalize="off" aria-describedby="{{ f.env }}-help">{{ v.text }}</textarea>
+      {% else %}
+      <input type="text" id="{{ f.env }}" name="{{ f.env }}" value="{{ v.text }}" autocomplete="off" aria-describedby="{{ f.env }}-help">
+      {% endif %}
+      {% endif %}
+      {% if v.error %}<div class="field-error" role="alert">{{ v.error }}</div>{% endif %}
+      <div class="note" id="{{ f.env }}-help">{{ f.help }}
+        {% if f.env == 'WIFI_NETWORKS' and seen %}Seen by UniFi: {{ seen | join(', ') }}.{% endif %}
+        {% if f.env == 'LOCAL_NETWORKS' %}You're visiting from <span class="mono">{{ visitor_ip or 'an unknown address' }}</span>, which {{ 'skips' if church_network else "doesn't skip" }} sign-in.{% endif %}
+      </div>
+      {% if v.changed_at %}<div class="note changed">Changed here {{ v.changed_at | when }}. Server value: <span class="mono">{% if f.kind == 'switch' %}{{ 'on' if v.base == 'true' else 'off' }}{% else %}{{ v.base or 'empty' }}{% if v.base and f.unit %} {{ f.unit }}{% endif %}{% endif %}</span> · <button form="reset-form" formaction="/admin/settings#{{ s.id }}" name="reset" value="{{ f.env }}" class="link">Reset<span class="sr-only"> {{ f.label }}</span></button></div>{% endif %}
+    </div>
+    {% endfor %}
+    <button>Save {{ s.title }}</button>
+  </form>
+</section>
+{% endfor %}
+{% endblock %}

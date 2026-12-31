@@ -1,4 +1,7 @@
-"""Settings, read from environment variables (see .env.example)."""
+"""Settings, read from environment variables (see .env.example).
+
+Many of them can also be changed in the browser; appsettings.py applies those on top.
+"""
 from __future__ import annotations
 
 import ipaddress
@@ -50,7 +53,7 @@ class Settings:
     # Self-registration (/register): staff add their own phone
     self_register: bool
     register_code: str
-    staff_wifi: str
+    staff_wifi_name: str             # overrides the network name in the setup steps
     show_wifi_network: bool          # show which Wi-Fi network people/devices are on
     wifi_networks: tuple[str, ...]   # the staff networks to watch; empty = all
     # Google Chat (all optional; Chat is on when chat_subscription is set)
@@ -84,6 +87,11 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "whoshere.db"
+
+    @property
+    def staff_wifi(self) -> str:
+        """The staff Wi-Fi as named in instructions."""
+        return self.staff_wifi_name or " or ".join(self.wifi_networks) or "the staff Wi-Fi"
 
     def is_local_ip(self, ip: str | None) -> bool:
         """True if ip is inside one of LOCAL_NETWORKS."""
@@ -137,7 +145,7 @@ class Settings:
             device_retention_days=_int("DEVICE_RETENTION_DAYS", 30, minimum=1),
             self_register=_bool("SELF_REGISTER", False),
             register_code=os.environ.get("REGISTER_CODE", "").strip(),
-            staff_wifi=_str("STAFF_WIFI_NAME") or " or ".join(wifi_networks) or "the staff Wi-Fi",
+            staff_wifi_name=_str("STAFF_WIFI_NAME"),
             show_wifi_network=_bool("SHOW_WIFI_NETWORK", True),
             chat_subscription=_chat_subscription(),
             chat_key_file=Path(_str("GOOGLE_CHAT_KEY_FILE") or str(data_dir / "google-chat-key.json")),

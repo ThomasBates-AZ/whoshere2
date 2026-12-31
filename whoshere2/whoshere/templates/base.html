@@ -27,6 +27,7 @@
       <a href="/admin/devices" {% if path.startswith('/admin/devices') %}class="on"{% endif %}>Devices</a>
       <a href="/admin/locations" {% if path.startswith('/admin/locations') %}class="on"{% endif %}>Locations</a>
       <a href="/admin/access" {% if path.startswith('/admin/access') %}class="on"{% endif %}>Access</a>
+      {% if can_settings %}<a href="/admin/settings" {% if path.startswith('/admin/settings') %}class="on"{% endif %}>Settings</a>{% endif %}
       <a href="/admin/status" {% if path.startswith('/admin/status') %}class="on"{% endif %}>Status</a>
       <a href="/admin/backup" {% if path.startswith('/admin/backup') %}class="on"{% endif %}>Backup</a>
       <a href="/admin/chat" {% if path.startswith('/admin/chat') %}class="on"{% endif %}>Google Chat</a>

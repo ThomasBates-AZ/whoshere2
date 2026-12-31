@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # Columns added after the first release: (table, column, type). Added to existing databases on start.
 ADDED_COLUMNS = [
@@ -90,6 +90,13 @@ CREATE TABLE IF NOT EXISTS login_allowed (
     admin    INTEGER NOT NULL DEFAULT 0,
     added_at REAL NOT NULL,
     added_by TEXT
+);
+
+-- Settings changed in the browser (see appsettings.py); anything not here uses its environment variable.
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS poll_status (

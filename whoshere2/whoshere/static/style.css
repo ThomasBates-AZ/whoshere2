@@ -239,3 +239,16 @@ table.teams-list td:nth-child(3) { width: 9rem !important; }
 form.inline-form { display: inline; }
 button.link.danger { color: var(--red); }
 label.check { display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; }
+
+/* settings */
+.setting { padding: .2rem 0 .9rem; }
+.setting > label { margin-bottom: .3rem; }
+.setting > input[type=text], .setting textarea { width: 100%; margin: 0; }
+.setting .number { display: inline-flex; align-items: center; gap: .5rem; }
+.setting .number input { width: 7rem; }
+.setting .note { margin-top: .3rem; overflow-wrap: anywhere; }
+.setting .changed { color: var(--ink); }
+.field-error { color: var(--red); font-weight: 600; margin-top: .3rem; }
+.card.confirm { box-shadow: 0 0 0 2px var(--red); }
+.card.confirm button { margin-right: .75rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

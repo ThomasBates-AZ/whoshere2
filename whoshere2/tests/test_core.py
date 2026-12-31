@@ -1386,3 +1386,264 @@ def test_privacy_page_is_public(tmp_path, monkeypatch):
         assert urllib.request.urlopen(base + "/").geturl().split("?")[0].endswith("/login")
     finally:
         server.should_exit = True
+
+
+# ---------------------------------------------------------------- settings changed in the browser
+
+def _settings_env(monkeypatch, tmp_path, **extra):
+    from whoshere.config import Settings
+    for k, v in {"DATA_DIR": str(tmp_path), "ADMIN_PASSWORD": "admin", "BOARD_URL": "", "SITE_TITLE": "Env title",
+                 "WIFI_NETWORKS": "Staff WiFi", "HISTORY_DAYS": "365", **extra}.items():
+        monkeypatch.setenv(k, v)
+    return Settings.from_env()
+
+
+def _admin(base):
+    call = _browser(base)
+    csrf = _csrf(call("/login?admin=1")[1])
+    call("/login?next=/", {"csrf": csrf, "password": "admin"})
+    return call, csrf
+
+
+def _section(call, csrf, section, **changes):
+    """Post one section as a browser would: every field's current value, plus the changes."""
+    import html, re
+    from whoshere.appsettings import SECTION
+    page = call("/admin/settings")[1]
+    data = {"csrf": csrf, "section": section}
+    for spec in SECTION[section].specs:
+        if spec.kind == "switch":
+            if re.search(rf'name="{spec.env}" value="true" checked', page):
+                data[spec.env] = "true"
+        elif spec.kind == "list":
+            data[spec.env] = html.unescape(re.search(rf'name="{spec.env}"[^>]*>([^<]*)</textarea>', page).group(1))
+        else:
+            data[spec.env] = html.unescape(re.search(rf'name="{spec.env}" value="([^"]*)"', page).group(1))
+    for k, v in changes.items():
+        data.pop(k, None) if v is None else data.update({k: v})
+    return call("/admin/settings", data)
+
+
+def test_every_browser_setting_round_trips(monkeypatch, tmp_path):
+    """The server's own values must pass the page's checks, or saving a section would fail untouched."""
+    from whoshere.appsettings import SPEC
+    s = _settings_env(monkeypatch, tmp_path, LOCAL_NETWORKS="192.168.92.0/22, 192.168.4.0/23",
+                      GOOGLE_LOGIN_ALLOWED="@example.org, pat@gmail.com", DEPARTURE_GRACE_MINUTES="12")
+    for spec in SPEC.values():
+        value = getattr(s, spec.attr)
+        assert spec.parse(spec.show(value)) == value, spec.env
+
+
+def test_settings_validation():
+    from whoshere.appsettings import SPEC, Invalid
+    bad = {"LOCAL_NETWORKS": ["0.0.0.0/0", "::/0", "192.0.0.0/7", "66.0.0.0/8", "192.168.4.0/33", "church"],
+           "GOOGLE_LOGIN_ALLOWED": ["example.org", "@", "a b@example.org", "@example"],
+           "HISTORY_DAYS": ["0", "", "-5", "1.5", "99999"], "POLL_INTERVAL_SECONDS": ["1"],
+           "CHAT_AVATAR_URL": ["http://example.org/a.png", "javascript:alert(1)"],
+           "BOARD_URL": ["whoshere.example.org", "https://", "https://a:x"], "SITE_TITLE": ["  "],
+           "PRIVACY_CONTACT": ["office"]}
+    for env, texts in bad.items():
+        for text in texts:
+            with pytest.raises(Invalid):
+                SPEC[env].parse(text)
+    nets = SPEC["LOCAL_NETWORKS"].parse("192.168.4.9/23\n66.210.247.65, 10.0.0.0/8")
+    assert SPEC["LOCAL_NETWORKS"].show(nets) == "192.168.4.0/23, 66.210.247.65/32, 10.0.0.0/8"
+
+
+def test_settings_page_changes_apply_at_once_and_survive_restart(monkeypatch, tmp_path):
+    from whoshere.web import create_app
+    base_settings = _settings_env(monkeypatch, tmp_path)
+    app = create_app(base_settings, start_poller=False)
+    db, now = app.state.db, time.time()
+    pid = add_person(db, "Alex Rivera", PHONE)
+    db.run("INSERT INTO presence (person_id, state, since, last_seen, ssid) VALUES (?, 'here', ?, ?, 'Staff WiFi')",
+           (pid, now, now))
+    db.run("UPDATE poll_status SET last_attempt = ?, last_success = ?", (now, now))
+    server, t, base = _serve_app(app)
+    try:
+        visitor = _browser(base)
+        assert visitor("/admin/settings")[0] == 303
+        call, csrf = _admin(base)
+        assert 'href="/admin/settings"' in call("/")[1] and 'href="/admin/settings"' not in visitor("/")[1]
+
+        # title, and hiding the Wi-Fi network everywhere
+        assert '<span class="wifi">Staff WiFi</span>' in visitor("/")[1]
+        assert _section(call, csrf, "board", SITE_TITLE="New <title>", SHOW_WIFI_NETWORK=None)[0] == 303
+        page = visitor("/")[1]
+        assert "New &lt;title&gt;" in page and "Env title" not in page and 'class="wifi"' not in page
+        assert "Staff WiFi" not in visitor("/api/status")[1]
+        assert visitor("/help/sheet/board")[0] == 200
+        page = call("/admin/settings")[1]
+        assert "Saved. It" in page and "Env title" in page  # the server's value is offered for Reset
+
+        # a wrong csrf token changes nothing
+        _section(call, "nope", "board", SITE_TITLE="Hacked")
+        assert "Hacked" not in visitor("/")[1]
+
+        # Add my phone, and the setup wording follows the networks
+        assert "/register" not in visitor("/")[1]
+        _section(call, csrf, "register", SELF_REGISTER="true", REGISTER_CODE="s3cret")
+        assert "/register" in visitor("/")[1]
+        _section(call, csrf, "wifi", WIFI_NETWORKS="Staff WiFi, Office WiFi")
+        assert app.state.poller.settings.staff_wifi == "Staff WiFi or Office WiFi"
+        assert app.state.poller.settings.is_watched_wifi("office wifi")
+
+        # timing: the pair is checked together; the poller and chat read the new values
+        status, page = _section(call, csrf, "timing", POLL_INTERVAL_SECONDS="120", STALE_AFTER_SECONDS="180")
+        assert status == 422 and "Use at least 240 seconds" in page and 'value="120"' in page
+        assert app.state.poller.settings.poll_interval == 60
+        _section(call, csrf, "timing", POLL_INTERVAL_SECONDS="30", DEPARTURE_GRACE_MINUTES="5")
+        assert app.state.poller.settings.poll_interval == 30
+        assert app.state.chat.settings.departure_grace == 300
+
+        # restart: still there. Reset: back to the environment
+        again = create_app(base_settings, start_poller=False)
+        assert again.state.poller.settings.title == "New <title>"
+        call("/admin/settings", {"csrf": csrf, "reset": "SITE_TITLE"})
+        assert "Env title" in visitor("/")[1]
+        # typing the server's value back in is the same as Reset
+        _section(call, csrf, "timing", POLL_INTERVAL_SECONDS="60")
+        assert db.one("SELECT 1 FROM settings WHERE key = 'POLL_INTERVAL_SECONDS'") is None
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_shortening_history_asks_first(monkeypatch, tmp_path):
+    from whoshere.web import create_app
+    app = create_app(_settings_env(monkeypatch, tmp_path, HISTORY_DAYS="30"), start_poller=False)
+    db, live = app.state.db, app.state.poller.settings
+    pid = add_person(db, "Alex Rivera")
+    for days_ago in (1, 50, 100):
+        db.run("INSERT INTO events (person_id, kind, at) VALUES (?, 'arrive', ?)", (pid, time.time() - days_ago * 86400))
+    server, t, base = _serve_app(app)
+    try:
+        call, csrf = _admin(base)
+        assert _section(call, csrf, "history", HISTORY_DAYS="365")[0] == 303  # longer: no question
+        assert live.history_days == 365
+        status, page = _section(call, csrf, "history", HISTORY_DAYS="60", ORG_NAME="Example Church")
+        assert status == 200 and "permanently deletes 1 older history entry" in page and live.history_days == 365
+        _section(call, csrf, "history", HISTORY_DAYS="60", ORG_NAME="Example Church", confirm="1")
+        assert live.history_days == 60 and live.org_name == "Example Church"
+        # Reset can shorten it too
+        status, page = call("/admin/settings", {"csrf": csrf, "reset": "HISTORY_DAYS"})
+        assert status == 200 and "permanently deletes 2 older history entries" in page and live.history_days == 60
+        call("/admin/settings", {"csrf": csrf, "reset": "HISTORY_DAYS", "confirm": "1"})
+        assert live.history_days == 30
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_settings_need_the_admin_password_and_sign_in_rules_apply(monkeypatch, tmp_path):
+    import json, urllib.parse
+    import jwt as pyjwt
+    from whoshere import glogin
+    from whoshere.web import create_app
+    env = _settings_env(monkeypatch, tmp_path, GOOGLE_LOGIN="true", GOOGLE_CLIENT_ID="cid",
+                        GOOGLE_CLIENT_SECRET="s", GOOGLE_LOGIN_ALLOWED="@example.org", LOCAL_NETWORKS="")
+    claims = {}
+    monkeypatch.setattr(glogin, "_post_token",
+                        lambda s, code, uri: (200, {"id_token": pyjwt.encode(claims, "x" * 32, algorithm="HS256")}))
+    app = create_app(env, start_poller=False)
+    live = app.state.poller.settings
+    app.state.db.run("INSERT INTO login_allowed (email, admin, added_at) VALUES ('boss@gmail.com', 1, 0)")
+    server, t, base = _serve_app(app)
+
+    def google(email, hd=None):
+        call = _browser(base)
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(call("/auth/google?next=/")[1]).query)
+        claims.clear()
+        claims.update({"iss": "accounts.google.com", "aud": "cid", "exp": time.time() + 3600, "nonce": q["nonce"][0],
+                       "email_verified": True, "email": email, "hd": hd})
+        call(f"/auth/google/callback?state={q['state'][0]}&code=c")
+        return call
+
+    try:
+        # An admin by Google sign-in: other admin pages work, Settings doesn't, by any route
+        boss = google("boss@gmail.com")
+        status, page = boss("/admin/people")
+        assert status == 200 and "/admin/settings" not in page
+        csrf = _csrf(page)
+        assert boss("/admin/settings")[0] == 403
+        assert boss("/admin/settings", {"csrf": csrf, "section": "board", "SITE_TITLE": "Boss"})[0] == 403
+        assert boss("/admin/settings", {"csrf": csrf, "reset": "SITE_TITLE"})[0] == 403
+        export = json.dumps({"format": "whoshere-export", "format_version": 1, "people": [],
+                             "settings": {"SITE_TITLE": "Boss", "LOCAL_NETWORKS": "127.0.0.0/8"}})
+        boss("/admin/backup", {"csrf": csrf, "text": export, "mode": "replace", "confirm": "REPLACE"})
+        assert "admin password can change settings" in boss("/admin/people")[1]
+        assert live.title == "Env title" and not live.local_networks
+
+        # ...until they enter the admin password
+        boss("/login?next=/admin/settings", {"csrf": csrf, "password": "admin"})
+        assert boss("/admin/settings")[0] == 200
+
+        call, csrf = _admin(base)
+        pat = google("pat@example.org", "example.org")
+        assert pat("/")[0] == 200
+        assert _section(call, csrf, "signin", GOOGLE_LOGIN_ALLOWED="")[0] == 422
+        assert _section(call, csrf, "signin", LOCAL_NETWORKS="0.0.0.0/0")[0] == 422
+        # taken off the list: out on the next visit
+        _section(call, csrf, "signin", GOOGLE_LOGIN_ALLOWED="someone@example.org", GOOGLE_LOGIN_DAYS="90")
+        assert pat("/")[0] == 303 and live.google_login_days == 90
+        # church network
+        assert _browser(base)("/")[0] == 303
+        _section(call, csrf, "signin", LOCAL_NETWORKS="127.0.0.0/8")
+        assert _browser(base)("/")[0] == 200
+        assert _browser(base)("/admin/settings")[0] == 303
+    finally:
+        server.should_exit = True
+        t.join(5)
+
+
+def test_backup_carries_settings(monkeypatch, tmp_path):
+    from whoshere.appsettings import LiveSettings
+    from whoshere.backup import export_data, import_export
+    env = _settings_env(monkeypatch, tmp_path)
+    old = Database(tmp_path / "old.db")
+    LiveSettings(env, old).save({"SITE_TITLE": "Moved", "REGISTER_CODE": "s3cret", "HISTORY_DAYS": "90"})
+    data = export_data(old)
+    assert data["settings"] == {"HISTORY_DAYS": "90", "SITE_TITLE": "Moved"}
+
+    new = Database(tmp_path / "new.db")
+    result = import_export(new, data, settings=env)
+    live = LiveSettings(env, new)
+    assert result.settings_set == 1 and live.title == "Moved"
+    assert live.history_days == 365 and any("still kept for 365" in p for p in result.problems)
+
+    # Adding keeps what's here; replacing takes the file's. Bad values are skipped, never stored
+    live.save({"SITE_TITLE": "Mine", "ORG_NAME": "Mine too"})
+    import_export(new, data, settings=env)
+    live.reload()
+    assert live.title == "Mine"
+    data["settings"]["LOCAL_NETWORKS"] = "0.0.0.0/0"
+    result = import_export(new, data, replace=True, settings=env)
+    live.reload()
+    assert live.title == "Moved" and live.org_name == env.org_name and not live.local_networks
+    assert any("Church network subnets" in p for p in result.problems)
+
+    # A damaged row is ignored rather than stopping the app
+    new.run("INSERT OR REPLACE INTO settings VALUES ('POLL_INTERVAL_SECONDS', 'soon', 0)")
+    assert LiveSettings(env, new).poll_interval == 60
+
+
+def test_poller_picks_up_new_interval_without_waiting(mock, monkeypatch, tmp_path):
+    import asyncio
+    from whoshere.appsettings import LiveSettings
+    from whoshere.poller import Poller
+    url, _ = mock
+    db = Database(tmp_path / "p.db")
+    live = LiveSettings(_settings_env(monkeypatch, tmp_path, UNIFI_URL=url, UNIFI_API_KEY="bad",
+                                      POLL_INTERVAL_SECONDS="600"), db)
+    poller, polls = Poller(live, db), []
+    monkeypatch.setattr(poller, "poll_once", lambda: polls.append(live.poll_interval))
+
+    async def go():
+        task = asyncio.create_task(poller.run())
+        await asyncio.sleep(0.2)
+        live.save({"POLL_INTERVAL_SECONDS": "30"})
+        poller.settings_changed()
+        await asyncio.sleep(0.2)
+        task.cancel()
+    asyncio.run(go())
+    assert polls == [600, 30]
