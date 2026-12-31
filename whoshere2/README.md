@@ -105,13 +105,24 @@ pip install playwright && playwright install chromium
 python tools/make_cheatsheets.py --out ~/Desktop --board-url https://whoshere.ironwoodchurch.org --self-register
 ```
 
+## Changing settings in the browser
+
+Sign in with `ADMIN_PASSWORD` and open **Settings** to change the board's title and address, timing, staff Wi-Fi networks, Add my phone, sign-in rules, church network subnets, Google Chat, and history and privacy details. Changes take effect when you save, with no redeploy.
+
+- Your environment variables apply until you change a setting in the browser. From then on the browser's value wins, even if you edit the variable later. **Reset** next to a setting goes back to the variable's value.
+- Only someone who signed in with the admin password can open Settings. Admins who signed in with Google are asked for it.
+- Shortening the history asks first, because older entries are deleted for good.
+- UniFi details, passwords, `GOOGLE_LOGIN`, the Google client ID and secret, the Chat subscription, ports and the time zone stay in the environment. They're secrets, or a mistake in them could lock you out or stop the app.
+
 ## Moving to a new server
 
-1. On the old server, open **Backup** (admin), tick **Include arrival & departure history** if you want it, and click **Download export**. The file holds people, their devices, custom location names and hidden devices.
+1. On the old server, open **Backup** (admin), tick **Include arrival & departure history** if you want it, and click **Download export**. The file holds people, their devices, custom location names, hidden devices and the settings changed in the browser (except the registration code).
 2. Set up the new server as in [Setup](#setup), copying your `.env` file. Passwords and UniFi settings aren't in the export.
 3. On the new server, open **Backup**, choose the file and click **Import**.
    - **Add to this server** (the default) matches people by name and never removes anything, so it's safe to run twice.
-   - **Replace everything** first deletes all people, device assignments, location names and history on the new server. You have to type `REPLACE` to confirm.
+   - **Replace everything** first deletes all people, device assignments, location names and history on the new server, and replaces settings changed in the browser if the file has any. You have to type `REPLACE` to confirm.
+
+Settings in the file are only imported if you signed in with the admin password, and an import never shortens the history.
 
 The Backup page also accepts a v1 `users.txt`. The same thing works from a terminal:
 
@@ -125,7 +136,7 @@ python -m whoshere import /data/whoshere-export.json            # add --replace 
 Who's Here sees every device on the UniFi site, whichever network it joined, so staff are tracked on all of your networks with no setup. Two settings make several networks easier to live with:
 
 - `WIFI_NETWORKS=Staff WiFi, Office WiFi` lists your staff networks. The **Devices** list then only shows phones on those networks (there's a link to show everything), and **Add my phone** only accepts phones on them.
-- `SHOW_WIFI_NETWORK=true` (the default) shows the network next to each person's location on the board, and on the Devices and History pages.
+- `SHOW_WIFI_NETWORK=true` (the default) shows the network next to each person's location on the board, on the Devices and History pages and in Google Chat answers. Turn it on or off any time under **Settings → Board**.
 
 Phones keep Private Wi-Fi Address per network, so staff need it **off on each staff network**. Otherwise the same phone shows up under a different MAC address on the other one. If that has already happened, assign both addresses to the person on the **Devices** page.
 
@@ -259,7 +270,7 @@ The **Google Chat** admin page shows what's wrong in plain words:
 
 ## Configuration
 
-All settings are environment variables in `.env`; see [`.env.example`](.env.example) for the full list with explanations.
+Settings start as environment variables in `.env`; see [`.env.example`](.env.example) for the full list with explanations. Those marked ✎ can also be changed in the browser, which then wins (see [Changing settings in the browser](#changing-settings-in-the-browser)).
 
 | Variable | Default | |
 |---|---|---|
@@ -272,31 +283,31 @@ All settings are environment variables in `.env`; see [`.env.example`](.env.exam
 | `VIEW_PASSWORD` | | Optional password for the board and history (ignored when `GOOGLE_LOGIN` is on) |
 | `GOOGLE_LOGIN` | `false` | Require a Google Workspace sign-in to see the board (see [Sign in with Google](#sign-in-with-google)) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | | OAuth client for Google sign-in |
-| `GOOGLE_LOGIN_ALLOWED` | `@ironwoodchurch.org` | Who can sign in: `@domains` and/or individual emails |
-| `GOOGLE_LOGIN_DAYS` | `30` | Days a Google sign-in lasts before the board asks again |
-| `LOCAL_NETWORKS` | | Subnets whose visitors see the board without signing in, e.g. `192.168.4.0/23` (see [Skip sign-in on the church network](#skip-sign-in-on-the-church-network)) |
-| `SITE_TITLE` | `Who's Here?` | |
-| `ORG_NAME` | `Ironwood Church` | Who runs the board, named on the privacy policy (`/privacy`) |
-| `PRIVACY_CONTACT` | | Email shown on `/privacy` for privacy questions |
+| `GOOGLE_LOGIN_ALLOWED` ✎ | `@ironwoodchurch.org` | Who can sign in: `@domains` and/or individual emails |
+| `GOOGLE_LOGIN_DAYS` ✎ | `30` | Days a Google sign-in lasts before the board asks again |
+| `LOCAL_NETWORKS` ✎ | | Subnets whose visitors see the board without signing in, e.g. `192.168.4.0/23` (see [Skip sign-in on the church network](#skip-sign-in-on-the-church-network)) |
+| `SITE_TITLE` ✎ | `Who's Here?` | |
+| `ORG_NAME` ✎ | `Ironwood Church` | Who runs the board, named on the privacy policy (`/privacy`) |
+| `PRIVACY_CONTACT` ✎ | | Email shown on `/privacy` for privacy questions |
 | `TZ` | `America/Phoenix` | |
-| `POLL_INTERVAL_SECONDS` | `60` | |
-| `DEPARTURE_GRACE_MINUTES` | `10` | |
-| `STALE_AFTER_SECONDS` | `180` | |
-| `HISTORY_DAYS` | `365` | |
-| `DEVICE_RETENTION_DAYS` | `30` | Forget unassigned (guest) devices after this |
-| `SELF_REGISTER` | `false` | Turn on the `/register` page so staff can add their own phone |
-| `REGISTER_CODE` | | Optional code staff must enter on `/register` |
-| `WIFI_NETWORKS` | | Staff Wi-Fi networks, comma-separated, e.g. `Staff WiFi, Office WiFi`. Filters the Devices list and "Add my phone"; doesn't change who counts as here |
+| `POLL_INTERVAL_SECONDS` ✎ | `60` | |
+| `DEPARTURE_GRACE_MINUTES` ✎ | `10` | |
+| `STALE_AFTER_SECONDS` ✎ | `180` | |
+| `HISTORY_DAYS` ✎ | `365` | |
+| `DEVICE_RETENTION_DAYS` ✎ | `30` | Forget unassigned (guest) devices after this |
+| `SELF_REGISTER` ✎ | `false` | Turn on the `/register` page so staff can add their own phone |
+| `REGISTER_CODE` ✎ | | Optional code staff must enter on `/register` |
+| `WIFI_NETWORKS` ✎ | | Staff Wi-Fi networks, comma-separated, e.g. `Staff WiFi, Office WiFi`. Filters the Devices list and "Add my phone"; doesn't change who counts as here |
 | `GOOGLE_CHAT_SUBSCRIPTION` | | Turns on Google Chat: `projects/<project-id>/subscriptions/<name>` (see [Google Chat](#google-chat)) |
-| `GOOGLE_CHAT_ALLOWED` | | Emails and/or `@domains` allowed to use the Chat app; empty = anyone it's shared with |
-| `GOOGLE_CHAT_PRIVATE_REPLIES` | `true` | In shared spaces, only the person who asked sees the reply |
-| `BOARD_URL` | `https://whoshere.ironwoodchurch.org` | Link to the board added to Chat replies and printed on the cheat sheets |
-| `CHAT_AVATAR_URL` | | Public `https` link to an icon shown at the top of Chat answers |
+| `GOOGLE_CHAT_ALLOWED` ✎ | | Emails and/or `@domains` allowed to use the Chat app; empty = anyone it's shared with |
+| `GOOGLE_CHAT_PRIVATE_REPLIES` ✎ | `true` | In shared spaces, only the person who asked sees the reply |
+| `BOARD_URL` ✎ | `https://whoshere.ironwoodchurch.org` | Link to the board added to Chat replies and printed on the cheat sheets |
+| `CHAT_AVATAR_URL` ✎ | | Public `https` link to an icon shown at the top of Chat answers |
 | `NETWORK_MODE` | `bridge` | `host` lets "Add my phone" see phones' real addresses (needed on Synology). The board is then on `PORT` |
 | `HOST_PORT` | `8085` | Port for the board in bridge mode |
 | `PORT` | `8080` | Port the app listens on (the board's port in host mode) |
-| `SHOW_WIFI_NETWORK` | `true` | Show which Wi-Fi network each person and device is on |
-| `STAFF_WIFI_NAME` | names in `WIFI_NETWORKS` | Override the network name used in the "Add my phone" instructions |
+| `SHOW_WIFI_NETWORK` ✎ | `true` | Show which Wi-Fi network each person and device is on |
+| `STAFF_WIFI_NAME` ✎ | names in `WIFI_NETWORKS` | Override the network name used in the "Add my phone" instructions |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxies whose `X-Forwarded-For` header is trusted |
 
 ## JSON API

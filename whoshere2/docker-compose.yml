@@ -3,6 +3,7 @@
 #
 # Settings: in Portainer, enter them under the stack's "Environment variables".
 # Everywhere else, put them in a .env file next to this one (copy .env.example).
+# Many can also be changed in the browser (Settings), which then wins over the value here.
 # Anything you don't set uses the default shown after ":-".
 services:
   whoshere:

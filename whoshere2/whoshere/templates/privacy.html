@@ -9,7 +9,7 @@
   <h2>What we collect</h2>
   <ul>
     <li><strong>Staff list.</strong> Your name, the teams you are on, and the Wi-Fi address (MAC address) and device name of the phone or other device you or an administrator added for you.</li>
-    <li><strong>Presence on campus.</strong> When your device joins or leaves the church Wi-Fi: arrival and departure times, when it was last seen, which Wi-Fi access point it is connected to (for example "Front Office"){% if s.show_wifi_network %}, and which Wi-Fi network{% endif %}. This comes from the church's own UniFi network equipment.</li>
+    <li><strong>Presence on campus.</strong> When your device joins or leaves the church Wi-Fi: arrival and departure times, when it was last seen, which Wi-Fi access point it is connected to (for example "Front Office"){% if s.show_wifi_network or s.wifi_networks %}, and which Wi-Fi network{% endif %}. This comes from the church's own UniFi network equipment.</li>
     <li><strong>Google sign-in.</strong> If you sign in with Google, we receive your name, your email address, and, for Google Workspace accounts, your organization's domain. Google also sends your profile picture address; we don't use or keep it.</li>
     <li><strong>Access list.</strong> If an administrator lets a Google account outside {{ s.org_name }} sign in, we keep that email address, an optional note, whether it has view or admin rights, and who added it.</li>
     {% if chat_on %}<li><strong>Google Chat.</strong> When you message the Who's Here app in Google Chat, we receive your name, your email address and what you typed, so we can answer. Your question is written to the server log.</li>{% endif %}

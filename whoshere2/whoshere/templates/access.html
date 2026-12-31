@@ -41,11 +41,11 @@
   </tbody>
 </table>
 {% if s.google_login_allowed %}
-  <p class="muted">Also allowed by the <code>GOOGLE_LOGIN_ALLOWED</code> setting: <span class="mono">{{ s.google_login_allowed | join(', ') }}</span></p>
+  <p class="muted">Also allowed, on <a href="/admin/settings#signin">Settings</a>: <span class="mono">{{ s.google_login_allowed | join(', ') }}</span></p>
 {% endif %}
 
 <h2>Church network</h2>
-<p class="muted">Anyone on these networks sees the board, History and Help without signing in. Admin pages still need a sign-in. Set with <code>LOCAL_NETWORKS</code>; leave out guest Wi-Fi.</p>
+<p class="muted">Anyone on these networks sees the board, History and Help without signing in. Admin pages still need a sign-in. Change them on <a href="/admin/settings#signin">Settings</a>; leave out guest Wi-Fi.</p>
 <table class="list kv">
   <tr><th>Networks</th><td class="mono">{{ s.local_networks | join(', ') if s.local_networks else 'Not set' }}</td></tr>
   <tr><th>Your address, as this server sees it</th><td class="mono">{{ visitor_ip or 'unknown' }}</td></tr>

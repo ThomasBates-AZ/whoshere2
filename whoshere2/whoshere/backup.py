@@ -11,6 +11,7 @@ The export is a JSON file:
       "locations": [{"mac": "b7:c5:21:08:82:32", "name": "Sound Booth", "alias": "Sanctuary"}],
       "hidden_devices": ["3c:22:fb:10:20:30"],
       "sign_in_allowed": [{"email": "volunteer.name@gmail.com", "note": "Sound tech", "admin": false}],
+      "settings":  {"HISTORY_DAYS": "180"},
       "history":   [{"person_id": 1, "kind": "arrive", "at": 1794520674.4,
                      "location_mac": "b7:c5:21:08:82:32", "device_mac": "90:83:3e:7d:d3:6b",
                      "wifi": "Staff WiFi"}]
@@ -18,6 +19,7 @@ The export is a JSON file:
 
 "id"/"person_id" only link history to people inside the file; they are not database ids.
 "history" is present only when the export included it.
+"settings" holds what was changed on the Settings page, except the registration code.
 """
 from __future__ import annotations
 
@@ -27,6 +29,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import __version__
+from .appsettings import export_settings, import_settings
+from .config import Settings
 from .db import Database
 from .importer import import_v1
 from .macutil import normalize_mac
@@ -62,6 +66,7 @@ def export_data(db: Database, include_history: bool = False, tz=None) -> dict:
             "SELECT mac FROM devices WHERE ignored = 1 AND person_id IS NULL ORDER BY mac")],
         "sign_in_allowed": [{"email": r["email"], "note": r["note"] or "", "admin": bool(r["admin"])}
                             for r in db.all("SELECT email, note, admin FROM login_allowed ORDER BY email")],
+        "settings": export_settings(db),
     }
     if include_history:
         data["history"] = [
@@ -80,6 +85,7 @@ class ImportResult:
     locations_named: int = 0
     events_added: int = 0
     sign_ins_added: int = 0
+    settings_set: int = 0
     problems: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -95,6 +101,8 @@ class ImportResult:
             parts.append(n(self.locations_named, "location name", "location names"))
         if self.sign_ins_added:
             parts.append(n(self.sign_ins_added, "Google account", "Google accounts") + " allowed to sign in")
+        if self.settings_set:
+            parts.append(n(self.settings_set, "setting", "settings"))
         if self.events_added:
             parts.append(n(self.events_added, "history entry", "history entries"))
         return "Imported: " + ", ".join(parts) + "."
@@ -104,12 +112,15 @@ class ImportError_(ValueError):
     """The file isn't something we can import. Message is shown to the admin."""
 
 
-def import_text(db: Database, text: str, replace: bool = False) -> ImportResult:
+def import_text(db: Database, text: str, replace: bool = False,
+                settings: Settings | None = None) -> ImportResult:
     """Import a Who's Here export (JSON) or a v1 users.txt, detected from the content.
 
     merge (default): people are matched by name; existing people, devices and history are kept.
     replace: everything people-related (people, device assignments, location names, history)
              is deleted first, so this server ends up matching the file.
+    settings: this server's environment settings. Without them, settings in the file are left out
+              (the web page does that for anyone not allowed to change settings).
     """
     stripped = text.lstrip("﻿ \t\r\n")
     if not stripped:
@@ -119,7 +130,7 @@ def import_text(db: Database, text: str, replace: bool = False) -> ImportResult:
             data = json.loads(stripped)
         except ValueError as e:
             raise ImportError_(f"That isn't valid JSON ({e}).") from e
-        return import_export(db, data, replace=replace)
+        return import_export(db, data, replace=replace, settings=settings)
 
     if replace:
         _wipe(db)
@@ -127,7 +138,8 @@ def import_text(db: Database, text: str, replace: bool = False) -> ImportResult:
     return ImportResult(people_added=added, devices_assigned=assigned, problems=problems)
 
 
-def import_export(db: Database, data: dict, replace: bool = False) -> ImportResult:
+def import_export(db: Database, data: dict, replace: bool = False,
+                  settings: Settings | None = None) -> ImportResult:
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise ImportError_("This isn't a Who's Here export file.")
     if int(data.get("format_version", 0)) > FORMAT_VERSION:
@@ -243,6 +255,14 @@ def import_export(db: Database, data: dict, replace: bool = False) -> ImportResu
                          (pid, kind, at, normalize_mac(e.get("location_mac") or ""),
                           normalize_mac(e.get("device_mac") or ""), e.get("wifi") or None))
             result.events_added += 1
+
+    if data.get("settings"):
+        if settings is None:
+            result.problems.append("The settings in this file weren't imported. Only someone signed in with the "
+                                   "admin password can change settings.")
+        else:
+            result.settings_set, problems = import_settings(db, settings, data["settings"], replace)
+            result.problems += problems
     return result
 
 
