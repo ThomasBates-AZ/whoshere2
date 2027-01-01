@@ -137,6 +137,24 @@ def set_person_teams(conn, person_id: int, team_ids) -> None:
                      "SELECT ?, id FROM teams WHERE id = ?", (person_id, tid))
 
 
+def today_events(db: Database, tz, team: int | None = None, limit: int = 8, now: float | None = None) -> list:
+    """Today's arrivals and departures (local time), newest first, for the board's timeline."""
+    from datetime import datetime
+    now = now or time.time()
+    midnight = datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    sql = ("SELECT e.person_id, e.kind, e.at, e.uplink, p.name FROM events e JOIN people p ON p.id = e.person_id "
+           "WHERE p.active = 1 AND e.at >= ?")
+    params: list = [midnight]
+    if team is not None:
+        sql += " AND e.person_id IN (SELECT person_id FROM person_teams WHERE team_id = ?)"
+        params.append(team)
+    sql += " ORDER BY e.at DESC LIMIT ?"
+    params.append(limit)
+    names = location_names(db)
+    return [{**dict(e), "location": names.get(e["uplink"]) if e["uplink"] else None}
+            for e in db.all(sql, tuple(params))]
+
+
 def board(db: Database, stale_after: int, now: float | None = None, team: int | None = None) -> dict:
     """Everything the board (and /api/status) shows.
 

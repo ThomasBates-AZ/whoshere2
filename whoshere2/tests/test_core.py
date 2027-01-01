@@ -1647,3 +1647,58 @@ def test_poller_picks_up_new_interval_without_waiting(mock, monkeypatch, tmp_pat
         task.cancel()
     asyncio.run(go())
     assert polls == [600, 30]
+
+
+def test_board_today_layout(tmp_path, monkeypatch):
+    """3.15 board: logo, count and badge, faces, today's timeline and the Not here list."""
+    import threading, urllib.request
+    import uvicorn
+    from whoshere import presence
+    from whoshere.config import Settings
+    from whoshere.web import create_app, initials
+    for k, v in {"DATA_DIR": str(tmp_path), "UNIFI_URL": "http://127.0.0.1:9", "UNIFI_API_KEY": "k"}.items():
+        monkeypatch.setenv(k, v)
+    settings = Settings.from_env()
+    app = create_app(settings, start_poller=False)
+    db = app.state.db
+    now = time.time()
+    db.run("INSERT INTO locations (mac, name) VALUES (?, ?)", (AP2, "Bullpen"))
+    dana = add_person(db, "Dana Whitfield", PHONE)
+    ruth = add_person(db, "Ruth Sandoval", "28:de:cf:88:f7:a2")
+    tom = add_person(db, "Tom Reyes", "f4:0f:24:11:22:33")
+    db.run("INSERT INTO presence (person_id, state, since, last_seen, uplink) VALUES (?, 'here', ?, ?, ?)",
+           (dana, now - 60, now, AP2))
+    db.run("INSERT INTO presence (person_id, state, since, last_seen, uplink, missing_since) "
+           "VALUES (?, 'here', ?, ?, ?, ?)", (ruth, now - 120, now - 240, AP2, now - 240))
+    db.run("INSERT INTO presence (person_id, state, since, last_seen) VALUES (?, 'away', ?, ?)",
+           (tom, now - 3 * 86400, now - 3 * 86400))
+    db.run("INSERT INTO events (person_id, kind, at, uplink) VALUES (?, 'arrive', ?, ?)", (dana, now - 60, AP2))
+    db.run("INSERT INTO events (person_id, kind, at, uplink) VALUES (?, 'depart', ?, ?)", (tom, now - 3 * 86400, AP2))
+    if db.one("SELECT 1 FROM poll_status WHERE id = 1"):
+        db.run("UPDATE poll_status SET last_success = ?, last_attempt = ? WHERE id = 1", (now, now))
+    else:
+        db.run("INSERT INTO poll_status (id, last_success, last_attempt) VALUES (1, ?, ?)", (now, now))
+
+    today = presence.today_events(db, settings.timezone, now=now)
+    assert [(e["name"], e["kind"], e["location"]) for e in today] == [("Dana Whitfield", "arrive", "Bullpen")]
+    assert initials("Dana Whitfield") == "DW" and initials("Casey <Morgan>") == "CM" and initials("") == "?"
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    base = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    get = lambda p: urllib.request.urlopen(base + p).read().decode()
+    try:
+        board = get("/")
+        assert 'src="/static/ironwood-logo-white.png' in board
+        assert '<div class="hero-count">2</div>' in board and "people on campus" in board
+        assert "Not clear to arm" in board and "1 is probably leaving" in board
+        assert '<span class="av" aria-hidden="true">DW</span>' in board
+        assert 'class="face leaving"' in board and "Here? 4 min ago" in board
+        assert "Arrived, Bullpen" in board and "Left from" not in board  # Tom left days ago
+        assert "Not here" in board and "Tom Reyes" in board
+        assert 'href="/history?days=1"' in board
+        assert urllib.request.urlopen(base + "/static/ironwood-logo-white.png").status == 200
+    finally:
+        server.should_exit = True

@@ -16,7 +16,7 @@
 </head>
 <body{% if live %} data-live{% endif %}>
 <header class="top">
-  <a class="brand" href="/">{{ title }}</a>
+  <a class="brand" href="/"><img src="/static/ironwood-logo-white.png?v={{ version }}" alt="" width="30" height="30"><span>{{ title }}</span></a>
   <nav>
     <a href="/" {% if path == '/' %}class="on"{% endif %}>Board</a>
     <a href="/history" {% if path == '/history' %}class="on"{% endif %}>History</a>

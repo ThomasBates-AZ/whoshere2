@@ -7,6 +7,18 @@ major version (2.x -> 3.0) for big ones.
 
 CHANGELOG = [
     {
+        "version": "3.15.0",
+        "date": "2027-01-01",
+        "changes": [
+            "New Board layout: a big count of people on campus with an All clear / Not clear to arm badge, faces of everyone on campus, a timeline of today's arrivals and departures, and a Not here list",
+            "The Ironwood Church logo now appears in the top bar on every page and, faintly, behind the count on the Board",
+            "On phones the faces scroll sideways and the count fills the top of the screen; on a computer the timeline and Not here list sit side by side",
+            "Tap a face, a name in the timeline or a name in Not here to open that person's history. Full history opens today's History",
+            "Here? people show last among the faces with an amber ring and when their phone was last seen",
+            "Help describes the new layout",
+        ],
+    },
+    {
         "version": "3.14.0",
         "date": "2026-12-31",
         "changes": [
