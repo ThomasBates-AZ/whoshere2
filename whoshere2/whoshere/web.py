@@ -33,6 +33,12 @@ from .gchat import ChatBridge, ChatSetupError, check_key
 from . import chatbot, glogin
 from .appsettings import SECTION, SECTIONS, SPEC, LiveSettings, check
 from .timefmt import make_filters
+
+
+def initials(name: str) -> str:
+    """Up to two letters for a person's avatar: "Dana Whitfield" -> "DW"."""
+    words = [w for w in (name or "").replace("<", " ").replace(">", " ").split() if w[:1].isalnum()]
+    return "".join(w[0] for w in (words[:1] + words[1:][-1:])).upper() or "?"
 from .macutil import is_randomized, normalize_mac
 from .poller import Poller
 from .unifi import UniFiError, find_client_by_ip, make_client
@@ -52,6 +58,7 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
     chat = ChatBridge(settings, db)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.filters.update(make_filters(settings.timezone))
+    templates.env.filters["initials"] = initials
     templates.env.globals.update(version=__version__, changelog=CHANGELOG, is_randomized=is_randomized)
 
     def shared() -> dict:
@@ -164,7 +171,8 @@ def create_app(settings: Settings, db: Database | None = None, start_poller: boo
         state = presence.board(db, settings.stale_after, team=team)
         if team is not None and state["team"] is None:
             return back("/")  # team was deleted
-        return render(request, "board.html", b=state, refresh=30, live=True)
+        today = presence.today_events(db, settings.timezone, team=team)
+        return render(request, "board.html", b=state, today=today, refresh=30, live=True)
 
     async def api_status(request: Request):
         if not can_view(request):
